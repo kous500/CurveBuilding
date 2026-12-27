@@ -6,7 +6,9 @@ import me.kous500.curvebuilding.commands.ArgumentException;
 import me.kous500.curvebuilding.commands.IntegerArgument;
 import me.kous500.curvebuilding.config.Config;
 import me.kous500.curvebuilding.curve.CurvePoint.Part;
+import me.kous500.curvebuilding.curve.PosData;
 import me.kous500.curvebuilding.curve.PosManager;
+import me.kous500.curvebuilding.curve.StoredCurve;
 import me.kous500.curvebuilding.math.Vector3;
 import me.kous500.curvebuilding.message.Chat;
 import me.kous500.curvebuilding.message.GameMessage;
@@ -39,8 +41,10 @@ public final class PosCommand {
         int maxPosValue = config.maxPosValue;
         try {
             PosSubcommand subcommand = read(args, 0, PosSubcommand::parse);
-            int end = 1 + subcommand.arguments.max;
-            if (args.length > end) throw new ArgumentException(GameMessage.INCORRECT_ARGUMENT).at(end);
+            int max = subcommand.arguments.max;
+            if (max >= 0 && args.length > 1 + max) {
+                throw new ArgumentException(GameMessage.INCORRECT_ARGUMENT).at(1 + max);
+            }
 
             switch (subcommand) {
                 case CLEARALL -> {
@@ -81,6 +85,11 @@ public final class PosCommand {
                     Vector3 offset = direction.offset(length, location.getYaw(), location.getPitch());
                     if (PosManager.move(player, offset)) Chat.info(player, Message.POS_SHIFT);
                 }
+                case INFO -> {
+                    int page = args.length > 1 ? read(args, 1, text -> IntegerArgument.parse(text, 1)) : 1;
+                    info(player, page);
+                }
+                case PRESET -> PresetCommand.run(player, args, config);
             }
             return true;
         } catch (ArgumentException e) {
@@ -92,6 +101,21 @@ public final class PosCommand {
     private static void set(Player player, int n, Part part, Vector3 position) {
         PosManager.addPos(player, n, part, position);
         Chat.info(player, Message.POS_SET, posToString(n, part), position);
+    }
+
+    /**
+     * Shows {@code page} of the details of the curve of {@code player} (see {@link CurveDetails#infoLines}), or that
+     * they have none.
+     */
+    private static void info(Player player, int page) {
+        PosData curve = PosManager.get(player);
+        String world = curve != null ? curve.worldId() : null;
+        if (curve == null || world == null) {
+            Chat.error(player, Message.POS_NO_CURVE);
+            return;
+        }
+        CurveDetails.showInfo(player, getMessage(Message.POS_INFO_CURRENT), "//bcpos info %page%",
+                CurveDetails.infoLines(StoredCurve.BEZIER, world, null, curve.points(), null), page);
     }
 
     /**

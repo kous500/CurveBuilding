@@ -1,11 +1,18 @@
 package me.kous500.curvebuilding.message;
 
+import com.sk89q.worldedit.util.formatting.text.Component;
+import com.sk89q.worldedit.util.formatting.text.TextComponent;
+import com.sk89q.worldedit.util.formatting.text.format.Style;
 import me.kous500.curvebuilding.config.YamlConfig;
 import me.kous500.curvebuilding.config.YamlRewriter;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static me.kous500.curvebuilding.log.Log.console;
 
@@ -14,6 +21,7 @@ import static me.kous500.curvebuilding.log.Log.console;
  * en-US.yml when the jar has no such file.
  */
 public class Messages {
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([0-9]+)}");
     private static @Nullable Messages current;
 
     private final YamlConfig file;
@@ -49,7 +57,7 @@ public class Messages {
     }
 
     /**
-     * Makes {@code messages} the ones that {@link #getMessage} gives from now on.
+     * Makes {@code messages} the ones that {@link #getMessage} and {@link #getComponent} give from now on.
      *
      * @param messages the messages of the message file set in the config
      */
@@ -82,18 +90,72 @@ public class Messages {
     }
 
     /**
+     * A message from the messages in use, as a component: the text of the message in {@code style}, with each of
+     * {@code args} as it is in place of its placeholder (see {@link #component}).
+     *
+     * @param message the message
+     * @param style the style of the text of the message, which the values do not get
+     * @param args the values for {@code {0}}, {@code {1}}, ... in the message
+     * @return the message with its values, or its path in {@code style} before any messages are used or when neither
+     *         the file nor the jar has it
+     */
+    public static TextComponent getComponent(Message message, Style style, Component... args) {
+        Messages messages = current;
+        String text = messages != null ? messages.file.getString(message.path) : null;
+        return text != null ? component(text, style, args) : TextComponent.of(message.path, style);
+    }
+
+    /**
      * {@code message} with {@code {0}}, {@code {1}}, ... replaced with {@code args} in that order. A placeholder
-     * without an argument stays as it is.
+     * without an argument stays as it is. The values are put in as they are, so a value with {@code {1}} in it, such
+     * as a name a player typed, keeps it.
      *
      * @param message the text
      * @param args the values for the placeholders
      * @return the text with the values
      */
     static String replacePlaceholders(String message, Object... args) {
-        for (int i = 0; i < args.length; i++) {
-            message = message.replace("{" + i + "}", String.valueOf(args[i]));
-        }
+        StringBuilder text = new StringBuilder();
+        split(message, args.length, text::append, index -> text.append(args[index]));
+        return text.toString();
+    }
 
-        return message;
+    /**
+     * {@code message} as a component: each part of it between the placeholders in {@code style}, and {@code args} as
+     * they are in place of {@code {0}}, {@code {1}}, ... in that order. A placeholder without an argument stays in the
+     * text, and the parts of the text are not read for placeholders again, as in {@link #replacePlaceholders}.
+     *
+     * @param message the text
+     * @param style the style of the text
+     * @param args the values for the placeholders
+     * @return a component with no style of its own, which has the parts of the text that are not empty and the values
+     */
+    static TextComponent component(String message, Style style, Component... args) {
+        TextComponent.Builder component = TextComponent.builder();
+        split(message, args.length, text -> {
+            if (!text.isEmpty()) component.append(TextComponent.of(text, style));
+        }, index -> component.append(args[index]));
+        return component.build();
+    }
+
+    /**
+     * Goes through {@code message} in order: {@code text} gets each part of it between the placeholders that have an
+     * argument, even an empty one, and {@code value} the index of the argument of each of those placeholders.
+     *
+     * @param arguments the number of arguments; a placeholder of a higher number is a part of the text
+     */
+    private static void split(String message, int arguments, Consumer<String> text, IntConsumer value) {
+        Matcher placeholder = PLACEHOLDER.matcher(message);
+        int start = 0;
+        while (placeholder.find()) {
+            String number = placeholder.group(1);
+            // A number too long for an int has no argument either
+            int index = number.length() < 10 ? Integer.parseInt(number) : -1;
+            if (index < 0 || index >= arguments) continue;
+            text.accept(message.substring(start, placeholder.start()));
+            value.accept(index);
+            start = placeholder.end();
+        }
+        text.accept(message.substring(start));
     }
 }

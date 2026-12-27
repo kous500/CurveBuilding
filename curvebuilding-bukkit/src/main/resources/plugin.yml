@@ -29,6 +29,12 @@ commands:
       Example: /<command> remove <posType> - Remove a connection point.
       Example: /<command> set <posType> [x y z] - Sets a connection point at your current position, or at x y z.
       Example: /<command> shift <Length> [Direction] - Shift all your pos.
+      Example: /<command> info [page] - Show your curve.
+      Example: /<command> preset save <name> [-f] - Save your curve as name. -f replaces a saved curve.
+      Example: /<command> preset load <name> [-o] - Load a saved curve where you are. -o loads it where it was saved.
+      Example: /<command> preset delete <name> - Delete a saved curve.
+      Example: /<command> preset list [page] - List the saved curves.
+      Example: /<command> preset info <name> [page] - Show a saved curve.
   curvebuilding:
     description: CurveBuilding management commands.
     permission: CurveBuilding.admin

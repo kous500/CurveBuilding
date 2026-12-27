@@ -8,6 +8,7 @@ import net.minecraft.commands.CommandSourceStack;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
@@ -20,8 +21,14 @@ final class CoreSuggestions {
     }
 
     static SuggestionProvider<CommandSourceStack> of(Function<String[], List<String>> completion) {
+        return of((ignored, args) -> completion.apply(args));
+    }
+
+    /** Suggestions from {@code completion}, which also takes the source of the command, such as its player. */
+    static SuggestionProvider<CommandSourceStack> of(
+            BiFunction<CommandSourceStack, String[], List<String>> completion) {
         return (context, builder) -> {
-            for (String suggestion : completion.apply(arguments(context, builder))) {
+            for (String suggestion : completion.apply(context.getSource(), arguments(context, builder))) {
                 builder.suggest(suggestion);
             }
             return builder.buildFuture();

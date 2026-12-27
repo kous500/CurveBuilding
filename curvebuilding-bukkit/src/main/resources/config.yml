@@ -9,6 +9,9 @@ curve:
   # Default maximum block change limit for CurveBuilding
   # If this value is -1, it means unlimited
   default-max-change-limit: 10000000
+  # Maximum number of curves each player can save with //bcpos preset save
+  # If this value is -1, it means unlimited
+  max-saved-curves: 1000
 
 particles:
   pos:

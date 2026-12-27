@@ -2,12 +2,14 @@ package me.kous500.curvebuilding.curve;
 
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.world.World;
+import me.kous500.curvebuilding.WorldeditAdapter;
 import me.kous500.curvebuilding.curve.CurvePoint.Part;
 import me.kous500.curvebuilding.math.Vector3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -156,6 +158,19 @@ public final class PosManager {
     }
 
     /**
+     * Gives {@code player} a curve with {@code points} in the world {@code worldId}, in place of their curve, such as
+     * a saved curve they loaded.
+     *
+     * @param player the player
+     * @param worldId the ID of the world, as {@link WorldeditAdapter#getWorldId} gives it
+     * @param points the points by their number, which this copies
+     */
+    public static void load(Player player, String worldId, NavigableMap<Integer, CurvePoint> points) {
+        POS_MAP.put(player.getUniqueId(), new PosData(worldId, points));
+        changed(player);
+    }
+
+    /**
      * The curves of every player.
      *
      * @return the curves by the UUID of their player, in a map that cannot be changed but shows the changes made here
@@ -188,8 +203,8 @@ public final class PosManager {
 
     /**
      * Tells {@code listener} the UUID of a player right after {@link #addPos}, {@link #clearPos}, {@link #insertAt},
-     * {@link #remove} or {@link #move} changes their curve, on the thread that changed it. There is one listener at a
-     * time.
+     * {@link #remove}, {@link #move} or {@link #load} changes their curve, on the thread that changed it. There is one
+     * listener at a time.
      *
      * @param listener the listener, which replaces the one set before
      */

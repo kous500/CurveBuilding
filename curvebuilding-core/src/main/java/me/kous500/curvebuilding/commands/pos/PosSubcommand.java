@@ -14,7 +14,11 @@ public enum PosSubcommand {
     INSERT("insert", Arguments.POINT_AND_POSITION),
     REMOVE("remove", Arguments.POINT),
     SET("set", Arguments.POS_TYPE_AND_POSITION),
-    SHIFT("shift", Arguments.LENGTH_AND_DIRECTION);
+    SHIFT("shift", Arguments.LENGTH_AND_DIRECTION),
+    /** Shows the type, the world, the length and the points of the curve of the player, in pages. */
+    INFO("info", Arguments.PAGE),
+    /** The curves the player saved by name (see {@link PresetSubcommand}). */
+    PRESET("preset", Arguments.PRESET);
 
     public enum Arguments {
         NONE(0),
@@ -27,9 +31,13 @@ public enum PosSubcommand {
         /** A {@link #POINT}, then an optional position as {@link PosCoordinates}. */
         POINT_AND_POSITION(4),
         /** A length, then an optional {@link Direction}. */
-        LENGTH_AND_DIRECTION(2);
+        LENGTH_AND_DIRECTION(2),
+        /** An optional page number, from 1. */
+        PAGE(1),
+        /** A {@link PresetSubcommand}, then its arguments. */
+        PRESET(-1);
 
-        /** The most arguments after the subcommand. */
+        /** The most arguments after the subcommand, or -1 for {@link #PRESET}, whose names may hold spaces. */
         public final int max;
 
         Arguments(int max) {

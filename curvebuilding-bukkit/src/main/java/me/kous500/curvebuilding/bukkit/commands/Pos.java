@@ -44,6 +44,6 @@ public class Pos implements TabExecutor {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String label, String[] args) {
         if (!command.getName().equalsIgnoreCase("/bcpos")) return List.of();
-        return PosCompletion.complete(args);
+        return PosCompletion.complete(sender instanceof Player player ? player.getUniqueId() : null, args);
     }
 }
