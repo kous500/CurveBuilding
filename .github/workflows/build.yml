@@ -25,6 +25,9 @@ env:
   # Gradle does not find the JDKs installed by setup-java by itself; they are passed through these variables.
   # Gradle runs on JDK 25 (JAVA_HOME), and Minecraft 1.21.x is compiled with JDK 21.
   GRADLE_TOOLCHAINS: -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64
+  # The jobs download at the same time, and Maven Central refuses some of the requests (429 Too Many Requests). Gradle
+  # tries 3 times by default, for 3 seconds in all; it waits twice as long before each try, so 7 tries take a minute.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7
   # Empty except when called by the release workflow
   RELEASE_VERSION: ${{ inputs.release-version }}
 
