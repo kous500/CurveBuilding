@@ -23,6 +23,12 @@ public enum GameMessage {
     MIXED_COORDINATES("argument.pos.mixed"),
     /** Fewer than three coordinates of a position. */
     INCOMPLETE_POSITION("argument.pos3d.incomplete"),
+    /** A quoted text without its closing quote. */
+    QUOTE_NOT_CLOSED("parsing.quote.expected.end"),
+    /** Argument: the character after the {@code \} of an escape that cannot be used. */
+    INVALID_ESCAPE("parsing.quote.escape"),
+    /** More text right after the end of an argument, without a space between them. */
+    EXPECTED_SEPARATOR("command.expected.separator"),
     /** {@code <--[HERE]}, after the argument with the problem. */
     HERE("command.context.here");
 

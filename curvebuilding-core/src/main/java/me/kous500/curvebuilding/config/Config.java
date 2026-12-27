@@ -13,6 +13,8 @@ public class Config {
     public int maxPosValue;
     /** The most blocks one {@code //bc} may change, or -1 for no limit beyond the one of the player in WorldEdit. */
     public int defaultMaxChangeLimit;
+    /** The most curves each player can save with {@code //bcpos preset save}, or -1 for no limit. */
+    public int maxSavedCurves;
 
     public Config() {
     }
@@ -29,5 +31,6 @@ public class Config {
         maxPosValue = config.getInteger("curve.max-pos-value", 1, Integer.MAX_VALUE);
         // Every negative number means no limit
         defaultMaxChangeLimit = Math.max(-1, config.getInteger("curve.default-max-change-limit"));
+        maxSavedCurves = Math.max(-1, config.getInteger("curve.max-saved-curves"));
     }
 }

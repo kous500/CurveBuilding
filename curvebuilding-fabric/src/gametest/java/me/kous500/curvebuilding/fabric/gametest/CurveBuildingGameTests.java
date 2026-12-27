@@ -20,6 +20,7 @@ import me.kous500.curvebuilding.curve.CurvePoint;
 import me.kous500.curvebuilding.curve.CurvePoint.Part;
 import me.kous500.curvebuilding.curve.PosData;
 import me.kous500.curvebuilding.curve.PosManager;
+import me.kous500.curvebuilding.curve.SavedCurves;
 import me.kous500.curvebuilding.fabric.CurveBuildingFabric;
 import me.kous500.curvebuilding.fabric.compat.FabricCompat;
 import me.kous500.curvebuilding.math.Vector3;
@@ -90,6 +91,9 @@ public class CurveBuildingGameTests {
     @GameTest
     public void commandsSuggestLikeBukkit(GameTestHelper helper) {
         assertSuggestions(helper, "//bcpos s", List.of("set", "shift"));
+        assertSuggestions(helper, "//bcpos preset load -", List.of("-o"));
+        // The name takes the rest of the input, so the option after it comes with the name
+        assertSuggestions(helper, "//bcpos preset load road ", List.of("road -o"));
         assertSuggestions(helper, "//bcpos set 3", List.of("3b", "3f"));
         assertSuggestions(helper, "//bcpos insert ", List.of("1", "2", "3", "4", "5", "6", "7", "8", "9"));
         assertSuggestions(helper, "//bcpos shift 5 ", List.of());
@@ -389,6 +393,42 @@ public class CurveBuildingGameTests {
         NavigableMap<Integer, CurvePoint> expected = new TreeMap<>();
         expected.put(2, new CurvePoint(Vector3.at(1.5, 2.5, 3.5), null, null));
         assertTrue(helper, read.points().equals(expected), "read " + read.points() + " in place of " + expected);
+        helper.succeed();
+    }
+
+    //$ game_test
+    @GameTest
+    public void savedCurveIsLoadedWhereThePlayerIs(GameTestHelper helper) {
+        PlayerStore store = CurveBuildingFabric.playerStore();
+        if (store == null) {
+            fail(helper, "the curves of the players are not kept");
+            return;
+        }
+        Curve curve = new Curve(helper);
+        UUID uuid = curve.serverPlayer.getUUID();
+        store.load(uuid);
+        curve.run("//bcpos set 1", new BlockPos(1, 1, 3));
+        curve.run("//bcpos set 2", new BlockPos(6, 1, 3));
+        // Two spaces, which the name keeps in its quotes
+        curve.run("//bcpos preset save \"red  bridge\"", new BlockPos(1, 1, 3));
+        PosData set = PosManager.get(curve.player);
+        assertTrue(helper, store.awaitWrites(Duration.ofSeconds(10)), "the file was not written in 10 seconds");
+        store.unload(uuid);
+        store.load(uuid);
+        boolean isRead = SavedCurves.get(uuid).containsKey("red  bridge");
+
+        curve.run("//bcpos preset load \"red  bridge\"", new BlockPos(4, 1, 5));
+        PosData loaded = PosManager.get(curve.player);
+        store.unload(uuid);
+        assertTrue(helper, isRead, "the curve saved as \"red  bridge\" was not read from the file");
+        if (set == null || loaded == null) {
+            fail(helper, "no curve was set or loaded");
+            return;
+        }
+        // Moved as far as the player moved from where they saved it
+        NavigableMap<Integer, CurvePoint> expected = new TreeMap<>();
+        set.points().forEach((n, point) -> expected.put(n, point.moved(Vector3.at(3, 0, 2))));
+        assertTrue(helper, loaded.points().equals(expected), "loaded " + loaded.points() + " in place of " + expected);
         helper.succeed();
     }
 

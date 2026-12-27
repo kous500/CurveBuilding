@@ -1,8 +1,14 @@
 package me.kous500.curvebuilding.commands.pos;
 
+import me.kous500.curvebuilding.curve.SavedCurves;
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Suggestions for the arguments of {@code //bcpos}, for the command suggestions of every platform.
@@ -15,13 +21,22 @@ public final class PosCompletion {
     /**
      * Suggestions for the last of {@code args}, the argument being typed, sorted. After a length, {@code shift}
      * suggests the length with each direction (for example {@code 5 back}), so both are filled in at once. The
-     * coordinates of {@code set} and {@code insert} are suggested the same way (see {@link #addCoordinates}).
+     * coordinates of {@code set} and {@code insert} are suggested the same way (see {@link #addCoordinates}). After
+     * {@code preset}, its subcommands are suggested, and then the names of the curves {@code player} saved (see
+     * {@link #addNames}).
      *
-     * @param args the arguments typed so far; the last one may be empty
+     * @param player the UUID of the player who types, or null for no saved curves
+     * @param args the arguments typed so far; the last one may be empty, or hold spaces when it is the name
      * @return the suggestions, or an empty list
      */
-    public static List<String> complete(String[] args) {
+    public static List<String> complete(@Nullable UUID player, String[] args) {
         if (args.length == 0) return List.of();
+        if (args.length >= 3 && PosSubcommand.of(args[0]) == PosSubcommand.PRESET) {
+            PresetSubcommand subcommand = PresetSubcommand.of(args[1]);
+            if (subcommand == null || subcommand.arguments == PresetSubcommand.Arguments.PAGE) return List.of();
+            Collection<String> names = player != null ? SavedCurves.get(player).keySet() : List.of();
+            return addNames(subcommand, args, names);
+        }
 
         List<String> candidates = new ArrayList<>();
         String typed = args[args.length - 1];
@@ -42,7 +57,12 @@ public final class PosCompletion {
                             }
                         }
                     }
-                    case NONE -> { }
+                    case PRESET -> {
+                        for (PresetSubcommand presetSubcommand : PresetSubcommand.values()) {
+                            candidates.add(presetSubcommand.label);
+                        }
+                    }
+                    case NONE, PAGE -> { }
                 }
             }
         } else if (args.length <= 5) {
@@ -101,6 +121,66 @@ public final class PosCompletion {
                 candidates.add(String.valueOf(n));
             }
         }
+    }
+
+    /**
+     * The names, as they are to be typed (see {@link CurveName#typed}), that start with the name typed so far, after
+     * the options typed before it. The option of the subcommand is suggested instead when a {@code -} is typed where
+     * the name would start, or right after the name, unless it is typed already. As Bukkit replaces only the last of
+     * {@code args} with a suggestion, each suggestion is the text from where that argument starts; on Fabric, that is
+     * the whole text after the subcommand, typed as one argument.
+     */
+    private static List<String> addNames(PresetSubcommand subcommand, String[] args, Collection<String> names) {
+        String typed = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
+        String last = args[args.length - 1];
+        String option = subcommand.suggestsOption ? "-" + subcommand.option : null;
+
+        // The options before the name, each ended by a space
+        boolean used = false;
+        int start = skipSpaces(typed, 0);
+        while (start < typed.length() && typed.charAt(start) == '-' && typed.indexOf(' ', start) >= 0) {
+            int space = typed.indexOf(' ', start);
+            used |= typed.substring(start, space).equals(option);
+            start = skipSpaces(typed, space);
+        }
+        String before = typed.substring(0, start);
+        String rest = typed.substring(start);
+
+        List<String> candidates = new ArrayList<>();
+        int nameEnd = nameEnd(rest);
+        if (nameEnd >= 0) {
+            String after = rest.substring(skipSpaces(rest, nameEnd));
+            if (option != null && !used && !after.contains(" ")) {
+                candidates.add(typed.substring(0, typed.length() - after.length()) + option);
+            }
+        } else if (rest.startsWith("-")) {
+            if (option != null && !used) candidates.add(before + option);
+        } else {
+            for (String name : names) {
+                candidates.add(before + CurveName.typed(name));
+            }
+        }
+
+        List<String> suggestions = new ArrayList<>();
+        for (String candidate : startingWith(typed, candidates)) {
+            suggestions.add(candidate.substring(typed.length() - last.length()));
+        }
+        return suggestions;
+    }
+
+    /** Where the name at the start of {@code text} ends, when a space follows it, or -1 while it is being typed. */
+    private static int nameEnd(String text) {
+        int end = text.startsWith("\"") ? CurveName.closingQuote(text) + 1 : text.indexOf(' ');
+        return end > 0 && end < text.length() && text.charAt(end) == ' ' ? end : -1;
+    }
+
+    /** The index of the first character of {@code text} from {@code from} that is not a space. */
+    private static int skipSpaces(String text, int from) {
+        int i = from;
+        while (i < text.length() && text.charAt(i) == ' ') {
+            i++;
+        }
+        return i;
     }
 
     /** The candidates that start with {@code typed}, ignoring case, sorted. */
