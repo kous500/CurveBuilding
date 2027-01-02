@@ -1,47 +1,44 @@
 package me.kous500.curvebuilding.bukkit;
 
-import me.kous500.curvebuilding.storage.PlayerStore;
+import me.kous500.curvebuilding.player.Players;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.jspecify.annotations.Nullable;
 
 import java.util.function.Supplier;
 
-/** Reads the curve of a player from their file when they join, and removes it when they leave. */
+/** Reads the data of a player from their file when they join, and removes it from memory when they leave. */
 public final class PlayerFiles implements Listener {
-    private final Supplier<@Nullable PlayerStore> store;
+    private final Supplier<Players> players;
 
     /**
-     * Reads and removes the curves with the store that {@code store} gives at the time.
+     * Reads and removes the data with what {@code players} gives at the time.
      *
-     * @param store gives the store of the files of the players, or null while there is none
+     * @param players gives the data of the players in use
      */
-    public PlayerFiles(Supplier<@Nullable PlayerStore> store) {
-        this.store = store;
+    public PlayerFiles(Supplier<Players> players) {
+        this.players = players;
     }
 
     /**
-     * Reads the curve of the player who joined, before the other plugins see them join.
+     * Reads the data of the player who joined, before the other plugins see them join.
      *
      * @param event the join
      */
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
-        PlayerStore current = store.get();
-        if (current != null) current.load(event.getPlayer().getUniqueId());
+        players.get().join(event.getPlayer().getUniqueId());
     }
 
     /**
-     * Removes the curve of the player who left, after the other plugins see them leave.
+     * Removes the data of the player who left, after the other plugins see them leave.
      *
      * @param event the leave
      */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
-        PlayerStore current = store.get();
-        if (current != null) current.unload(event.getPlayer().getUniqueId());
+        players.get().leave(event.getPlayer().getUniqueId());
     }
 }

@@ -3,13 +3,12 @@ package me.kous500.curvebuilding.fabric;
 import me.kous500.curvebuilding.CurveBuilding;
 import me.kous500.curvebuilding.commands.config.ConfigCommand;
 import me.kous500.curvebuilding.config.ConfigFile;
-import me.kous500.curvebuilding.curve.PosManager;
 import me.kous500.curvebuilding.fabric.commands.CurveBuildingCommand;
 import me.kous500.curvebuilding.fabric.compat.FabricCompat;
 import me.kous500.curvebuilding.fabric.config.FabricConfig;
 import me.kous500.curvebuilding.fabric.network.PacketSender;
 import me.kous500.curvebuilding.fabric.network.PosDataPayload;
-import me.kous500.curvebuilding.storage.PlayerStore;
+import me.kous500.curvebuilding.player.Players;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -21,8 +20,11 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 
 import static me.kous500.curvebuilding.CurveBuilding.loadResources;
+import static me.kous500.curvebuilding.CurveBuilding.reloadPlayers;
+import static me.kous500.curvebuilding.CurveBuilding.startPlayers;
 import static me.kous500.curvebuilding.fabric.commands.Bc.setBcBuilder;
 import static me.kous500.curvebuilding.fabric.commands.Pos.setPosBuilder;
 import static me.kous500.curvebuilding.log.Log.setConsole;
@@ -45,7 +47,7 @@ public class CurveBuildingFabric implements ModInitializer {
     public static volatile FabricConfig fabricConfig;
 
     private static volatile @Nullable MinecraftServer runningServer;
-    private static volatile @Nullable PlayerStore playerStore;
+    private static volatile Players players = Players.inMemory();
 
     @Override
     public void onInitialize() {
@@ -58,73 +60,62 @@ public class CurveBuildingFabric implements ModInitializer {
         ConfigCommand configCommand = new ConfigCommand(configFile, List.of("curve"), CurveBuildingFabric::reload);
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            setPosBuilder(dispatcher, () -> fabricConfig);
-            setBcBuilder(dispatcher, () -> fabricConfig);
-            CurveBuildingCommand.register(dispatcher, CurveBuildingFabric::reload, configCommand);
+            setPosBuilder(dispatcher, () -> fabricConfig, CurveBuildingFabric::players);
+            setBcBuilder(dispatcher, () -> fabricConfig, CurveBuildingFabric::players);
+            CurveBuildingCommand.register(
+                    dispatcher,
+                    CurveBuildingFabric::reload,
+                    configCommand,
+                    CurveBuildingFabric::players
+            );
         });
 
         FabricCompat.registerClientboundPayload(PosDataPayload.ID, PosDataPayload.CODEC);
 
-        PacketSender.start();
+        PacketSender.start(CurveBuildingFabric::players);
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             runningServer = server;
-            startPlayerStore(server);
+            players = startPlayers(playersFolder(server));
         });
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            PlayerStore store = playerStore;
-            if (store != null) store.load(handler.getPlayer().getUUID());
-        });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            PlayerStore store = playerStore;
-            if (store != null) store.unload(handler.getPlayer().getUUID());
-        });
+        ServerPlayConnectionEvents.JOIN.register(
+                (handler, sender, server) -> players.join(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register(
+                (handler, server) -> players.leave(handler.getPlayer().getUUID()));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            closePlayerStore();
+            Players stopped = players;
+            players = Players.inMemory();
+            stopped.close();
             runningServer = null;
         });
     }
 
     /**
-     * The store of the curves of the players of the server that is running.
+     * The data of the players of the server that is running.
      *
-     * @return the store, or null when no server is running
+     * @return the players, which a reload replaces; none are kept while no server is running
      */
-    public static @Nullable PlayerStore playerStore() {
-        return playerStore;
+    public static Players players() {
+        return players;
     }
 
     /**
-     * Starts over: waits until the files of the players are written and stops keeping them, removes the curves of
-     * every player, reads the config and the message file again, and keeps the curves in a new {@link PlayerStore}
-     * with those of the players who are on read from their files. The clients are not sent the curves.
+     * Starts over: reads the config, the message file and the files of the players who are on again (see
+     * {@link CurveBuilding#reloadPlayers}). The clients are not sent the curves.
      */
     private static void reload() {
-        closePlayerStore();
-        PosManager.clearPosMap();
+        // Before the players are closed, so that they stay in use when this fails
         reloadFiles();
         MinecraftServer server = runningServer;
         if (server == null) return;
-
-        PlayerStore store = startPlayerStore(server);
-        // The players who are on do not join again
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            store.load(player.getUUID());
-        }
+        List<UUID> online = server.getPlayerList().getPlayers().stream().map(ServerPlayer::getUUID).toList();
+        Players before = players;
+        players = reloadPlayers(before, playersFolder(server), online);
     }
 
-    /** Keeps the curves in the world folder of {@code server}. */
-    private static PlayerStore startPlayerStore(MinecraftServer server) {
-        PlayerStore store =
-                PlayerStore.start(server.getWorldPath(LevelResource.ROOT).resolve("curvebuilding").normalize());
-        playerStore = store;
-        return store;
-    }
-
-    private static void closePlayerStore() {
-        PlayerStore store = playerStore;
-        playerStore = null;
-        if (store != null) store.close();
+    /** The folder in the world folder of {@code server} that has the files of the players. */
+    private static Path playersFolder(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("curvebuilding").normalize();
     }
 
     /** Reads the config and the message file again. */

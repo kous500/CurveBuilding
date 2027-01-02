@@ -1,6 +1,5 @@
-package me.kous500.curvebuilding.commands.bc;
+package me.kous500.curvebuilding.curve;
 
-import me.kous500.curvebuilding.curve.BezierSegment;
 import me.kous500.curvebuilding.math.Vector3;
 
 import java.util.ArrayList;
@@ -24,7 +23,7 @@ import java.util.List;
  *
  * <p>The cross section stays upright: the way across the curve is level, and it turns only on the xz plane.
  */
-final class CurvePieces {
+public final class CurvePieces {
     /**
      * How far, in blocks, the curve may stray from a straight piece, and about how far the outermost columns may stray
      * from theirs by turning with it.
@@ -50,12 +49,15 @@ final class CurvePieces {
      * @param insideSide for a vertex that turns the cross section at a corner, the side of the curve inside the corner:
      * 1 on the left, -1 on the right; 0 for a vertex along the segment
      */
-    record Vertex(Vector3 point, Vector3 across, double distance, int insideSide) {
+    public record Vertex(Vector3 point, Vector3 across, double distance, int insideSide) {
         /**
          * Whether a column {@code side} blocks to the left of the curve is inside the corner that this vertex turns
          * at, where the column skips the piece to the next vertex.
+         *
+         * @param side how far to the left of the curve the column is, negative on the right
+         * @return whether it is inside the corner
          */
-        boolean isInsideCorner(double side) {
+        public boolean isInsideCorner(double side) {
             return insideSide * side > 0;
         }
     }
@@ -68,7 +70,7 @@ final class CurvePieces {
      *
      * @param outermost how far the outermost columns are from the middle, 0 or more
      */
-    CurvePieces(double outermost) {
+    public CurvePieces(double outermost) {
         this.outermost = outermost;
     }
 
@@ -81,7 +83,7 @@ final class CurvePieces {
      * @param segment the segment
      * @return at least the vertices at its two ends, the last one with the length of the segment as its distance
      */
-    List<Vertex> along(BezierSegment segment) {
+    public List<Vertex> along(BezierSegment segment) {
         List<Vertex> vertices = new ArrayList<>();
         vertices.add(new Vertex(segment.p0(), across(segment.tangent(0)), 0, 0));
         addVertices(segment, segment, 0, 1, 0, vertices);
@@ -99,7 +101,7 @@ final class CurvePieces {
      * @param angle the angle to turn by, as {@link #turn} gives it
      * @return the vertices, each at {@code point} with a distance of 0; none when the angle is 0
      */
-    List<Vertex> corner(Vector3 point, Vector3 from, double angle) {
+    public List<Vertex> corner(Vector3 point, Vector3 from, double angle) {
         if (angle == 0) return List.of();
         // The angle of the arc of the outermost columns whose chord strays TOLERANCE from it at its middle; a half turn
         // when the columns are that near the middle
@@ -126,7 +128,7 @@ final class CurvePieces {
      * @param to the way to turn to
      * @return the angle in radians, from -pi to pi, positive when it turns from +x towards +z
      */
-    static double turn(Vector3 from, Vector3 to) {
+    public static double turn(Vector3 from, Vector3 to) {
         return Math.atan2(from.x() * to.z() - from.z() * to.x(), from.x() * to.x() + from.z() * to.z());
     }
 

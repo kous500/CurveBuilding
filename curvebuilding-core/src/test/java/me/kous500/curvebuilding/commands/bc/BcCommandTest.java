@@ -2,6 +2,7 @@ package me.kous500.curvebuilding.commands.bc;
 
 import com.sk89q.worldedit.entity.Player;
 import me.kous500.curvebuilding.config.Config;
+import me.kous500.curvebuilding.player.Players;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -37,7 +38,8 @@ class BcCommandTest {
     }
 
     private boolean run(String... args) {
-        return BcCommand.bcCommand(player, args, new Config(), (runPlayer, edit) -> edits.add(edit));
+        return BcCommand.bcCommand(player, args, new Config(), Players.inMemory(),
+                (runPlayer, edit) -> edits.add(edit));
     }
 
     @Test

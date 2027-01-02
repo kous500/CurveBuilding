@@ -8,6 +8,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import me.kous500.curvebuilding.commands.bc.BcCompletion;
 import me.kous500.curvebuilding.config.Config;
 import me.kous500.curvebuilding.fabric.compat.FabricCompat;
+import me.kous500.curvebuilding.player.Players;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -32,9 +33,13 @@ public class Bc implements RunCommand {
      *
      * @param dispatcher the dispatcher to register it with
      * @param config gives the config in use each time the command runs
+     * @param players gives the data of the players in use each time the command runs
      */
-    public static void setBcBuilder(CommandDispatcher<CommandSourceStack> dispatcher, Supplier<Config> config) {
-        Command<CommandSourceStack> run = context -> runLogged(new Bc(context, config.get()));
+    public static void setBcBuilder(
+            CommandDispatcher<CommandSourceStack> dispatcher,
+            Supplier<Config> config,
+            Supplier<Players> players) {
+        Command<CommandSourceStack> run = context -> runLogged(new Bc(context, config.get(), players.get()));
         RequiredArgumentBuilder<CommandSourceStack, Integer> offset = argument("offset", integer()).executes(run);
 
         dispatcher.register(literal(bcCommandName)
@@ -50,16 +55,18 @@ public class Bc implements RunCommand {
 
     private final CommandContext<CommandSourceStack> context;
     private final Config config;
+    private final Players players;
 
-    private Bc(CommandContext<CommandSourceStack> context, Config config) {
+    private Bc(CommandContext<CommandSourceStack> context, Config config, Players players) {
         this.context = context;
         this.config = config;
+        this.players = players;
     }
 
     @Override
     public int run() throws CommandSyntaxException {
         ServerPlayer sender = context.getSource().getPlayerOrException();
-        return bcCommand(adaptPlayer(sender), CommandInput.arguments(context), config) ? 1 : 0;
+        return bcCommand(adaptPlayer(sender), CommandInput.arguments(context), config, players) ? 1 : 0;
     }
 
     @Override

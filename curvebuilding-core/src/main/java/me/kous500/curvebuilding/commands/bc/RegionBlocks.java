@@ -5,7 +5,7 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import me.kous500.curvebuilding.math.BlockVector3;
 
-import static me.kous500.curvebuilding.WorldeditAdapter.adapt;
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.adapt;
 
 /** The blocks of a selection, read once before the curve is built over them. */
 public class RegionBlocks {

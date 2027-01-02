@@ -4,10 +4,7 @@ import me.kous500.curvebuilding.math.Vector3;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NavigableMap;
 import java.util.Objects;
-
-import static java.util.Objects.requireNonNullElse;
 
 /**
  * A cubic Bézier curve from {@code p0} to {@code p3}, pulled towards {@code p1} and {@code p2}: the part of a curve
@@ -34,33 +31,6 @@ public record BezierSegment(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3) {
         Objects.requireNonNull(p1, "p1");
         Objects.requireNonNull(p2, "p2");
         Objects.requireNonNull(p3, "p3");
-    }
-
-    /**
-     * The segments through points 1, 2, ..., one for each two points in a row. The segment from point n - 1 to n goes
-     * through handle b of n - 1 and handle f of n; a handle that is not set is at its point. Stops at the first point
-     * that is not set.
-     *
-     * @param points the points by their number
-     * @return the segments in order, empty with fewer than two points
-     */
-    public static List<BezierSegment> through(NavigableMap<Integer, CurvePoint> points) {
-        List<BezierSegment> segments = new ArrayList<>();
-        CurvePoint first = points.get(1);
-        if (first == null || first.point() == null) return segments;
-
-        Vector3 before = first.point();
-        Vector3 beforeHandle = requireNonNullElse(first.b(), before);
-        for (int n = 2; n <= points.lastKey(); n++) {
-            CurvePoint p = points.get(n);
-            if (p == null || p.point() == null) break;
-
-            Vector3 point = p.point();
-            segments.add(new BezierSegment(before, beforeHandle, requireNonNullElse(p.f(), point), point));
-            before = point;
-            beforeHandle = requireNonNullElse(p.b(), point);
-        }
-        return segments;
     }
 
     /**

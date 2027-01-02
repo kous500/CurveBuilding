@@ -1,14 +1,12 @@
 package me.kous500.curvebuilding.fabric.client.render;
 
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.curve.CurvePoint;
-import me.kous500.curvebuilding.curve.PosData;
 import me.kous500.curvebuilding.math.Vector3;
 import me.kous500.curvebuilding.preview.PreviewCurve;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
-import java.util.NavigableMap;
 
 import static me.kous500.curvebuilding.fabric.CurveBuildingFabric.fabricConfig;
 
@@ -17,30 +15,26 @@ import static me.kous500.curvebuilding.fabric.CurveBuildingFabric.fabricConfig;
  */
 public class RenderPreview {
     /**
-     * The positions that the server sent last, set on the client thread, or null.
+     * The curve that the server sent last, set on the client thread; without points when there is none.
      */
-    public static @Nullable PosData posData;
+    public static BezierCurve curve = BezierCurve.EMPTY;
 
     /**
-     * Draws the preview of the positions the server sent last.
+     * Draws the preview of the curve the server sent last.
      *
      * @param frame the frame to add the shapes to
      */
     public static void render(PreviewFrame frame) {
-        PosData shown = posData;
-        if (shown == null) return;
-        NavigableMap<Integer, CurvePoint> positions = shown.points();
-
         PreviewLayer lines = frame.layer(fabricConfig.lineRenderThroughWalls);
-        renderBezier(positions, fabricConfig.lineCurveColor, lines);
-        for (CurvePoint point : positions.values()) {
+        renderBezier(curve, fabricConfig.lineCurveColor, lines);
+        for (CurvePoint point : curve.points().values()) {
             renderControlLine(point, lines);
         }
 
         PreviewLayer points = frame.layer(fabricConfig.posRenderThroughWalls);
-        for (int n : positions.keySet()) {
+        for (int n : curve.points().keySet()) {
             for (CurvePoint.Part part : CurvePoint.Part.values()) {
-                PosVector pos = PosVector.getInstance(positions, n, part);
+                PosVector pos = PosVector.getInstance(curve, n, part);
                 if (pos != null) {
                     renderPos(pos, points);
                 }
@@ -48,8 +42,8 @@ public class RenderPreview {
         }
     }
 
-    private static void renderBezier(NavigableMap<Integer, CurvePoint> pos, Color color, PreviewLayer render) {
-        for (PreviewCurve.ShownSegment shown : PreviewCurve.segments(pos, fabricConfig.lineRenderLength, 5)) {
+    private static void renderBezier(BezierCurve curve, Color color, PreviewLayer render) {
+        for (PreviewCurve.ShownSegment shown : PreviewCurve.segments(curve, fabricConfig.lineRenderLength, 5)) {
             int divisions = Math.max(1, (int) Math.ceil(shown.length() * fabricConfig.lineRenderAccuracy));
             Vec3 bc = null;
             for (Vector3 point : shown.segment().points(divisions)) {

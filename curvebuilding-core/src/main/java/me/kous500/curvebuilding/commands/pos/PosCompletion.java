@@ -1,14 +1,10 @@
 package me.kous500.curvebuilding.commands.pos;
 
-import me.kous500.curvebuilding.curve.SavedCurves;
-import org.jspecify.annotations.Nullable;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Suggestions for the arguments of {@code //bcpos}, for the command suggestions of every platform.
@@ -22,20 +18,18 @@ public final class PosCompletion {
      * Suggestions for the last of {@code args}, the argument being typed, sorted. After a length, {@code shift}
      * suggests the length with each direction (for example {@code 5 back}), so both are filled in at once. The
      * coordinates of {@code set} and {@code insert} are suggested the same way (see {@link #addCoordinates}). After
-     * {@code preset}, its subcommands are suggested, and then the names of the curves {@code player} saved (see
-     * {@link #addNames}).
+     * {@code preset}, its subcommands are suggested, and then {@code savedNames} (see {@link #addNames}).
      *
-     * @param player the UUID of the player who types, or null for no saved curves
+     * @param savedNames the names of the curves that the player who types saved
      * @param args the arguments typed so far; the last one may be empty, or hold spaces when it is the name
      * @return the suggestions, or an empty list
      */
-    public static List<String> complete(@Nullable UUID player, String[] args) {
+    public static List<String> complete(Collection<String> savedNames, String[] args) {
         if (args.length == 0) return List.of();
         if (args.length >= 3 && PosSubcommand.of(args[0]) == PosSubcommand.PRESET) {
             PresetSubcommand subcommand = PresetSubcommand.of(args[1]);
             if (subcommand == null || subcommand.arguments == PresetSubcommand.Arguments.PAGE) return List.of();
-            Collection<String> names = player != null ? SavedCurves.get(player).keySet() : List.of();
-            return addNames(subcommand, args, names);
+            return addNames(subcommand, args, savedNames);
         }
 
         List<String> candidates = new ArrayList<>();

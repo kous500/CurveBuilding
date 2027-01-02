@@ -1,11 +1,11 @@
 package me.kous500.curvebuilding.fabric.client.render;
 
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.curve.CurvePoint;
 import me.kous500.curvebuilding.math.Vector3;
 import org.jspecify.annotations.Nullable;
 
 import java.awt.Color;
-import java.util.NavigableMap;
 
 import static me.kous500.curvebuilding.fabric.CurveBuildingFabric.fabricConfig;
 
@@ -16,19 +16,18 @@ public class PosVector {
     /**
      * The part {@code part} of point {@code n}, to draw.
      *
-     * @param p the points by their number
+     * @param curve the curve
      * @param n the point number
      * @param part the point or one of its handles
      * @return the part to draw, or null when it is not set
      */
-    public static @Nullable PosVector getInstance(NavigableMap<Integer, CurvePoint> p, int n, CurvePoint.Part part) {
+    public static @Nullable PosVector getInstance(BezierCurve curve, int n, CurvePoint.Part part) {
         if (n <= 0) return null;
 
-        CurvePoint point = p.get(n);
-        Vector3 vector = point != null ? point.get(part) : null;
+        Vector3 vector = curve.position(n, part);
         if (vector == null) return null;
 
-        return new PosVector(vector, n, part, n == p.lastKey());
+        return new PosVector(vector, n, part, curve.isLast(n));
     }
 
     public final Vector3 vector;

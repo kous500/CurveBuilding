@@ -11,18 +11,19 @@ import me.kous500.curvebuilding.bukkit.commands.Pos;
 import me.kous500.curvebuilding.bukkit.config.BukkitConfig;
 import me.kous500.curvebuilding.commands.config.ConfigCommand;
 import me.kous500.curvebuilding.config.ConfigFile;
-import me.kous500.curvebuilding.curve.PosManager;
 import me.kous500.curvebuilding.log.Console;
-import me.kous500.curvebuilding.storage.PlayerStore;
+import me.kous500.curvebuilding.player.Players;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 
 import static java.util.Objects.requireNonNull;
 import static me.kous500.curvebuilding.CurveBuilding.loadResources;
+import static me.kous500.curvebuilding.CurveBuilding.reloadPlayers;
 import static me.kous500.curvebuilding.log.Log.console;
 import static me.kous500.curvebuilding.log.Log.setConsole;
 
@@ -39,7 +40,7 @@ public final class CurveBuildingPlugin extends JavaPlugin {
 
     @SuppressWarnings("NotNullFieldNotInitialized") // onEnable reads it before it registers the commands
     private BukkitConfig config;
-    private @Nullable PlayerStore playerStore;
+    private Players players = Players.inMemory();
 
     @Override
     public void onEnable() {
@@ -53,14 +54,14 @@ public final class CurveBuildingPlugin extends JavaPlugin {
             console().warning("Could not load ParticleNativeAPI, so the curves are not shown with particles", e);
         }
 
-        getServer().getPluginManager().registerEvents(new PlayerFiles(() -> playerStore), this);
+        getServer().getPluginManager().registerEvents(new PlayerFiles(() -> players), this);
         reload();
 
-        Bc bc = new Bc(() -> config);
+        Bc bc = new Bc(() -> config, () -> players);
         requireNonNull(this.getCommand("/bc")).setExecutor(bc);
         requireNonNull(this.getCommand("/bc")).setTabCompleter(bc);
 
-        Pos pos = new Pos(() -> config);
+        Pos pos = new Pos(() -> config, () -> players);
         requireNonNull(this.getCommand("/bcpos")).setExecutor(pos);
         requireNonNull(this.getCommand("/bcpos")).setTabCompleter(pos);
 
@@ -73,38 +74,21 @@ public final class CurveBuildingPlugin extends JavaPlugin {
     }
 
     /**
-     * Starts over: stops the particles, waits until the files of the players are written and stops keeping them,
-     * removes the curves of every player, reads the config and the message file again, keeps the curves in a new
-     * {@link PlayerStore} with those of the players who are on read from their files, and starts the particles with
-     * the new config.
+     * Starts over: stops the particles, reads the config, the message file and the files of the players who are on
+     * again (see {@link CurveBuilding#reloadPlayers}), and starts the particles with the new config.
      */
     private void reload() {
         SendParticles.stop();
-        closePlayerStore();
-        PosManager.clearPosMap();
-
+        // Before the players are closed, so that they stay in use when this fails
         config = loadResources(DATA_FOLDER, getClassLoader(), BukkitConfig::new);
-
-        PlayerStore store = PlayerStore.start(DATA_FOLDER);
-        playerStore = store;
-        // The players who are on do not join again
-        for (Player player : getServer().getOnlinePlayers()) {
-            store.load(player.getUniqueId());
-        }
-
-        SendParticles.start(this, config);
-    }
-
-    private void closePlayerStore() {
-        if (playerStore != null) {
-            playerStore.close();
-            playerStore = null;
-        }
+        List<UUID> online = getServer().getOnlinePlayers().stream().map(Player::getUniqueId).toList();
+        players = reloadPlayers(players, DATA_FOLDER, online);
+        SendParticles.start(this, config, players);
     }
 
     @Override
     public void onDisable() {
         SendParticles.stop();
-        closePlayerStore();
+        players.close();
     }
 }

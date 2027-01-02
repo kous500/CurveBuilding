@@ -1,12 +1,12 @@
 package me.kous500.curvebuilding.preview;
 
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.curve.CurvePoint;
 import me.kous500.curvebuilding.math.Vector3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NavigableMap;
 
 /**
  * The particles that show the curve of a player: the edges of the block of each point, a cross on each handle, a flame
@@ -69,37 +69,33 @@ public final class ParticleLayout {
     }
 
     /**
-     * The particles that show {@code points} to a viewer.
+     * The particles that show {@code curve} to a viewer.
      *
-     * @param points the points of the curve by their number, at least one
+     * @param curve the curve
      * @param viewer where the viewer is
      * @param turn which turn of the dots of the lines to include, from 0 to {@link #TURNS} - 1
      * @param settings how densely the particles are laid
      * @return the particles, the points and handles first, then the curve
      */
     public static List<Particle> layout(
-            NavigableMap<Integer, CurvePoint> points,
+            BezierCurve curve,
             Vector3 viewer,
             int turn,
             Settings settings) {
         ParticleLayout layout = new ParticleLayout(viewer, turn, settings);
-        layout.addPoints(points);
-        layout.addCurve(points);
+        layout.addPoints(curve);
+        layout.addCurve(curve);
         return layout.particles;
     }
 
-    private void addPoints(NavigableMap<Integer, CurvePoint> points) {
-        int last = points.lastKey();
-        for (int n = 1; n <= last; n++) {
-            CurvePoint point = points.get(n);
-            if (point == null) continue;
-
+    private void addPoints(BezierCurve curve) {
+        curve.points().forEach((n, point) -> {
             for (CurvePoint.Part part : CurvePoint.Part.values()) {
                 Vector3 position = point.get(part);
                 if (position == null) continue;
 
                 switch (part) {
-                    case POINT -> addEdges(position, n == 1 ? Kind.START : n == last ? Kind.END : Kind.POINT);
+                    case POINT -> addEdges(position, n == 1 ? Kind.START : curve.isLast(n) ? Kind.END : Kind.POINT);
                     case F -> addCross(position, Kind.F);
                     case B -> addCross(position, Kind.B);
                 }
@@ -108,7 +104,7 @@ public final class ParticleLayout {
 
             addHandleLine(point.point(), point.f());
             addHandleLine(point.point(), point.b());
-        }
+        });
     }
 
     /** The edges of the block around {@code center}. */
@@ -165,8 +161,8 @@ public final class ParticleLayout {
         addDots(candidates, point, Kind.HANDLE_LINE);
     }
 
-    private void addCurve(NavigableMap<Integer, CurvePoint> points) {
-        for (PreviewCurve.ShownSegment shown : PreviewCurve.segments(points, settings.maxLength(), 20)) {
+    private void addCurve(BezierCurve curve) {
+        for (PreviewCurve.ShownSegment shown : PreviewCurve.segments(curve, settings.maxLength(), 20)) {
             int divisions = Math.max(1, (int) Math.ceil(shown.lengthToEnd() * settings.lineDensity()));
             addDots(shown.segment().points(divisions), shown.segment().p0(), Kind.CURVE);
         }

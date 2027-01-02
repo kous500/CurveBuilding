@@ -1,4 +1,4 @@
-package me.kous500.curvebuilding.storage;
+package me.kous500.curvebuilding.file;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

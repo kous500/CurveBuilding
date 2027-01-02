@@ -1,12 +1,16 @@
 package me.kous500.curvebuilding.storage;
 
 import me.kous500.curvebuilding.RecordingConsole;
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.curve.CurvePoint;
-import me.kous500.curvebuilding.curve.StoredCurve;
+import me.kous500.curvebuilding.curve.PlacedCurve;
+import me.kous500.curvebuilding.curve.SavedCurve;
+import me.kous500.curvebuilding.curve.UnknownCurve;
 import me.kous500.curvebuilding.log.Console;
 import me.kous500.curvebuilding.log.Log;
 import me.kous500.curvebuilding.math.BlockVector3;
 import me.kous500.curvebuilding.math.Vector3;
+import me.kous500.curvebuilding.player.PlayerData;
 import me.kous500.curvebuilding.storage.PlayerFile.Contents;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +33,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -82,7 +87,7 @@ class PlayerFileTest {
 
     @Test
     void curveIsWrittenWithItsPointsInOrder() {
-        Contents contents = Contents.empty(true).withCurrent(curve());
+        Contents contents = Contents.empty(true).with(PlayerData.EMPTY.withCurrent(curve()));
 
         assertEquals(TEXT, PlayerFile.text(contents));
     }
@@ -92,15 +97,12 @@ class PlayerFileTest {
         NavigableMap<Integer, CurvePoint> points = new TreeMap<>(Map.of(
                 7, new CurvePoint(Vector3.at(-0.25, -64, 1e7), Vector3.at(1.0 / 3, 2, 3), null),
                 2, new CurvePoint(null, null, Vector3.at(-29_999_999.5, 320.5, 0))));
-        write(PlayerFile.text(Contents.empty(true)
-                .withCurrent(StoredCurve.bezier("New World_minecraft:overworld", null, points))));
+        PlacedCurve curve = new PlacedCurve("New World_minecraft:overworld", new BezierCurve(points));
+        write(PlayerFile.text(Contents.empty(true).with(PlayerData.EMPTY.withCurrent(curve))));
 
         Contents contents = read();
 
-        StoredCurve current = contents.current();
-        assertNotNull(current);
-        assertEquals("New World_minecraft:overworld", current.world());
-        assertEquals(points, current.points());
+        assertEquals(curve, contents.data().current());
         assertTrue(contents.writable());
         assertEquals(List.of(), console.entries);
     }
@@ -164,7 +166,7 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        assertNull(contents.current());
+        assertNull(contents.data().current());
         assertFalse(contents.writable());
         assertEquals(text, Files.readString(file));
         assertFalse(Files.exists(backups));
@@ -201,7 +203,7 @@ class PlayerFileTest {
                 1, new CurvePoint(Vector3.at(1, 2, 3), null, null),
                 3, new CurvePoint(null, null, Vector3.at(30_000_000, -30_000_000, 0)),
                 4, CurvePoint.EMPTY));
-        assertEquals(StoredCurve.bezier("world", null, points), contents.current());
+        assertEquals(new PlacedCurve("world", new BezierCurve(points)), contents.data().current());
         assertTrue(contents.writable());
         assertEquals(text, Files.readString(file));
         assertEquals(text, Files.readString(backup));
@@ -237,7 +239,7 @@ class PlayerFileTest {
 
             Contents contents = read();
 
-            assertNull(contents.current());
+            assertNull(contents.data().current());
             assertEquals("{\"note\":{\"a\":1}}", contents.others().toString());
             assertTrue(Files.exists(backup));
             assertLogs(
@@ -271,14 +273,13 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        StoredCurve current = contents.current();
-        assertNotNull(current);
-        assertEquals("arc", current.type());
-        assertNull(current.points());
+        assertEquals(PlayerData.EMPTY, contents.data());
         assertEquals(text, PlayerFile.text(contents));
-        assertEquals(text, PlayerFile.text(contents.withSaved(Map.of())));
-        assertEquals(TEXT, PlayerFile.text(contents.withCurrent(curve())));
-        assertNull(PlayerFile.text(contents.withCurrent(null)));
+        PlayerData saved = PlayerData.EMPTY.withSaved("a", new SavedCurve("world", null, BezierCurve.EMPTY));
+        assertEquals(text, PlayerFile.text(contents.with(saved).with(PlayerData.EMPTY)));
+        Contents changed = contents.with(PlayerData.EMPTY.withCurrent(curve()));
+        assertEquals(TEXT, PlayerFile.text(changed));
+        assertNull(PlayerFile.text(changed.with(PlayerData.EMPTY)));
         assertLogs("warning: " + file + " has a curve of the type arc, which this version does not know. It stays in "
                 + "the file until the player sets a new curve.");
     }
@@ -339,16 +340,17 @@ class PlayerFileTest {
                   "version": 1,
                   "note": {}
                 }
-                """, PlayerFile.text(contents.withCurrent(null)));
+                """, PlayerFile.text(contents.with(PlayerData.EMPTY)));
     }
 
     @Test
     void savedCurvesAreWrittenInTheOrderOfTheirNamesWithTheirOrigins() {
         NavigableMap<Integer, CurvePoint> points = new TreeMap<>(Map.of(
                 1, new CurvePoint(Vector3.at(0.5, 64.5, 0.5), null, null)));
-        Contents contents = Contents.empty(true).withSaved(Map.of(
-                "赤い 橋", StoredCurve.bezier("world", BlockVector3.at(100, 64, -200), points),
-                "a\u0007\"b", StoredCurve.bezier("world_nether", BlockVector3.at(-3, 0, 5), new TreeMap<>())));
+        SavedCurve red = new SavedCurve("world", BlockVector3.at(100, 64, -200), new BezierCurve(points));
+        SavedCurve empty = new SavedCurve("world_nether", BlockVector3.at(-3, 0, 5), BezierCurve.EMPTY);
+        PlayerData data = PlayerData.EMPTY.withSaved("赤い 橋", red).withSaved("a\u0007\"b", empty);
+        Contents contents = Contents.empty(true).with(data);
 
         String text = PlayerFile.text(contents);
 
@@ -376,11 +378,7 @@ class PlayerFileTest {
                 }
                 """, text);
         write(text);
-        NavigableMap<String, StoredCurve> saved = read().saved();
-        assertEquals(List.of("a\u0007\"b", "赤い 橋"), List.copyOf(saved.keySet()));
-        StoredCurve bridge = saved.get("赤い 橋");
-        assertEquals(BlockVector3.at(100, 64, -200), bridge.origin());
-        assertEquals(points, bridge.points());
+        assertEquals(data, read().data());
         assertEquals(List.of(), console.entries);
     }
 
@@ -395,11 +393,10 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        StoredCurve arc = contents.saved().get("a");
-        assertEquals("arc", arc.type());
-        assertNull(arc.points());
+        SavedCurve arc = contents.data().saved().get("a");
+        assertEquals("arc", assertInstanceOf(UnknownCurve.class, arc.curve()).type());
         assertEquals(BlockVector3.at(1, 2, 3), arc.origin());
-        assertNull(contents.saved().get("b").origin());
+        assertNull(contents.data().saved().get("b").origin());
         assertEquals("""
                 {
                   "version": 1,
@@ -445,10 +442,11 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        assertEquals(List.of("bad origin", "bad point", "far origin"), List.copyOf(contents.saved().keySet()));
-        assertNull(contents.saved().get("bad origin").origin());
-        assertEquals(BlockVector3.at(1, 2, 3), contents.saved().get("bad point").origin());
-        assertEquals(new TreeMap<>(Map.of(1, CurvePoint.EMPTY)), contents.saved().get("bad point").points());
+        assertEquals(List.of("bad origin", "bad point", "far origin"), List.copyOf(contents.data().saved().keySet()));
+        assertNull(contents.data().saved().get("bad origin").origin());
+        assertEquals(BlockVector3.at(1, 2, 3), contents.data().saved().get("bad point").origin());
+        assertEquals(new BezierCurve(new TreeMap<>(Map.of(1, CurvePoint.EMPTY))),
+                contents.data().saved().get("bad point").curve());
         assertTrue(contents.writable());
         assertEquals(text, Files.readString(backup));
         String origin = " is not three whole numbers from -30000000 to 30000000, so it was left out";
@@ -515,15 +513,13 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        StoredCurve current = contents.current();
-        assertNotNull(current);
         // Only a saved curve has an origin; here it is an entry of the type, kept as it is
-        assertNull(current.origin());
-        assertEquals(new TreeMap<>(Map.of(2, new CurvePoint(Vector3.at(0.5, 2000, 0), null, null))),
-                current.points());
+        CurvePoint point = new CurvePoint(Vector3.at(0.5, 2000, 0), null, null);
+        PlacedCurve current = new PlacedCurve("world", new BezierCurve(new TreeMap<>(Map.of(2, point))));
+        assertEquals(current, contents.data().current());
         assertEquals(text, PlayerFile.text(contents));
-        assertEquals(text, PlayerFile.text(contents.withSaved(Map.of())));
-        assertEquals(TEXT, PlayerFile.text(contents.withCurrent(curve())));
+        assertEquals(text, PlayerFile.text(contents.with(PlayerData.EMPTY.withCurrent(current))));
+        assertEquals(TEXT, PlayerFile.text(contents.with(PlayerData.EMPTY.withCurrent(curve()))));
         assertEquals(List.of(), console.entries);
     }
 
@@ -571,7 +567,7 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        assertNull(contents.saved().get("a").origin());
+        assertNull(contents.data().saved().get("a").origin());
         assertEquals("""
                 {
                   "version": 1,
@@ -607,8 +603,8 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        assertNull(contents.current());
-        assertEquals(List.of("pair"), List.copyOf(contents.saved().keySet()));
+        assertNull(contents.data().current());
+        assertEquals(List.of("pair"), List.copyOf(contents.data().saved().keySet()));
         assertTrue(contents.writable());
         assertEquals(text, Files.readString(backup));
         String cannot = " has text that cannot be written in UTF-8";
@@ -626,18 +622,18 @@ class PlayerFileTest {
 
         Contents contents = read();
 
-        assertEquals(Map.of(), contents.saved());
+        assertEquals(Map.of(), contents.data().saved());
         assertLogs(
                 "warning: " + file + ": saved is not an object, so the saved curves were left out",
                 "info: The previous " + file + " is saved as " + backup);
     }
 
-    private static StoredCurve curve() {
+    private static PlacedCurve curve() {
         NavigableMap<Integer, CurvePoint> points = new TreeMap<>(Map.of(
                 3, CurvePoint.EMPTY,
                 1, new CurvePoint(Vector3.at(10.5, 64.5, 0.5), null, Vector3.at(14.5, 64.5, 0.5)),
                 2, new CurvePoint(Vector3.at(20, 64.5, 3.5), null, null)));
-        return StoredCurve.bezier("world", null, points);
+        return new PlacedCurve("world", new BezierCurve(points));
     }
 
     private Contents read() {

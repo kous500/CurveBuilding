@@ -16,15 +16,14 @@ import me.kous500.curvebuilding.commands.ArgumentException;
 import me.kous500.curvebuilding.commands.bc.BcArguments;
 import me.kous500.curvebuilding.commands.bc.BcEdit;
 import me.kous500.curvebuilding.commands.pos.PosCommand;
-import me.kous500.curvebuilding.curve.CurvePoint;
+import me.kous500.curvebuilding.commands.pos.PosCoordinates;
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.curve.CurvePoint.Part;
-import me.kous500.curvebuilding.curve.PosData;
-import me.kous500.curvebuilding.curve.PosManager;
-import me.kous500.curvebuilding.curve.SavedCurves;
+import me.kous500.curvebuilding.curve.PlacedCurve;
 import me.kous500.curvebuilding.fabric.CurveBuildingFabric;
 import me.kous500.curvebuilding.fabric.compat.FabricCompat;
 import me.kous500.curvebuilding.math.Vector3;
-import me.kous500.curvebuilding.storage.PlayerStore;
+import me.kous500.curvebuilding.player.Players;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
@@ -36,6 +35,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 //? if >=1.21.8 {
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 //?} else {
@@ -50,10 +50,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.NavigableMap;
-import java.util.TreeMap;
 import java.util.UUID;
 
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.adapt;
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.getWorldId;
 import static net.minecraft.commands.arguments.coordinates.Vec3Argument.vec3;
 
 /**
@@ -133,10 +133,11 @@ public class CurveBuildingGameTests {
     public void bcposRejectsArgumentsItDoesNotTake(GameTestHelper helper) {
         Player player = FabricCompat.adaptPlayer(newPlayer(helper));
         for (String[] args : new String[][]{{"set", "1", "extra"}, {"set", "3fx"}, {"insert", "1f"}}) {
-            boolean isUsed = PosCommand.posCommand(player, args, CurveBuildingFabric.fabricConfig);
+            boolean isUsed = PosCommand.posCommand(player, args, CurveBuildingFabric.fabricConfig,
+                    CurveBuildingFabric.players());
             assertTrue(helper, !isUsed, String.join(" ", args) + " was used");
         }
-        assertTrue(helper, PosManager.get(player) == null, "a position was set");
+        assertTrue(helper, current(player) == null, "a position was set");
         helper.succeed();
     }
 
@@ -308,59 +309,49 @@ public class CurveBuildingGameTests {
     //$ game_test
     @GameTest
     public void curveIsKeptInTheFileOfThePlayer(GameTestHelper helper) {
-        PlayerStore store = CurveBuildingFabric.playerStore();
-        if (store == null) {
-            fail(helper, "the curves of the players are not kept");
-            return;
-        }
+        Players players = CurveBuildingFabric.players();
         Curve curve = new Curve(helper);
         UUID uuid = curve.serverPlayer.getUUID();
         // A fake player does not join, so its curve is read as when a player joins
-        store.load(uuid);
+        players.join(uuid);
         curve.run("//bcpos set 1", new BlockPos(1, 1, 3));
         curve.run("//bcpos set 2", new BlockPos(6, 1, 3));
-        PosData set = PosManager.get(curve.player);
+        PlacedCurve set = current(curve.player);
         if (set == null) {
             fail(helper, "no curve was set");
             return;
         }
-        NavigableMap<Integer, CurvePoint> points = set.points();
 
-        assertTrue(helper, store.awaitWrites(Duration.ofSeconds(10)), "the file was not written in 10 seconds");
+        assertTrue(helper, players.awaitWrites(Duration.ofSeconds(10)), "the file was not written in 10 seconds");
         Path file = helper.getLevel().getServer().getWorldPath(LevelResource.ROOT)
                 .resolve("curvebuilding/players/" + uuid + ".json");
         assertTrue(helper, Files.isRegularFile(file), file + " was not written");
 
-        store.unload(uuid);
-        assertTrue(helper, PosManager.get(curve.player) == null, "the curve stayed after the player left");
-        store.load(uuid);
-        PosData read = PosManager.get(curve.player);
-        store.unload(uuid);
+        players.leave(uuid);
+        assertTrue(helper, current(curve.player) == null, "the curve stayed after the player left");
+        players.join(uuid);
+        PlacedCurve read = current(curve.player);
+        players.leave(uuid);
         if (read == null) {
             fail(helper, "the curve was not read");
             return;
         }
-        assertTrue(helper, read.isIn(curve.player.getWorld()), "the curve is not in its world");
-        assertTrue(helper, read.points().equals(points), "read " + read.points() + ", set " + points);
+        assertTrue(helper, read.isIn(getWorldId(curve.player.getWorld())), "the curve is not in its world");
+        assertTrue(helper, read.equals(set), "read " + read + ", set " + set);
         helper.succeed();
     }
 
     //$ game_test
     @GameTest
     public void reloadStartsOverFromTheFilesOfThePlayers(GameTestHelper helper) throws IOException {
-        PlayerStore store = CurveBuildingFabric.playerStore();
-        if (store == null) {
-            fail(helper, "the curves of the players are not kept");
-            return;
-        }
+        Players players = CurveBuildingFabric.players();
         Curve curve = new Curve(helper);
         UUID uuid = curve.serverPlayer.getUUID();
-        store.load(uuid);
+        players.join(uuid);
         curve.run("//bcpos set 1", new BlockPos(1, 1, 3));
-        PosData set = PosManager.get(curve.player);
-        String world = set != null ? set.worldId() : null;
-        assertTrue(helper, store.awaitWrites(Duration.ofSeconds(10)), "the file was not written in 10 seconds");
-        if (world == null) {
+        PlacedCurve set = current(curve.player);
+        assertTrue(helper, players.awaitWrites(Duration.ofSeconds(10)), "the file was not written in 10 seconds");
+        if (set == null) {
             fail(helper, "no curve was set");
             return;
         }
@@ -369,66 +360,57 @@ public class CurveBuildingGameTests {
         MinecraftServer server = helper.getLevel().getServer();
         Path file = server.getWorldPath(LevelResource.ROOT).resolve("curvebuilding/players/" + uuid + ".json");
         Files.writeString(file, "{\"version\": 1, \"current\": {\"type\": \"bezier\", \"world\": "
-                + new JsonPrimitive(world) + ", \"points\": {\"2\": {\"point\": [1.5, 2.5, 3.5]}}}}");
+                + new JsonPrimitive(set.world()) + ", \"points\": {\"2\": {\"point\": [1.5, 2.5, 3.5]}}}}");
         try {
             server.getCommands().getDispatcher().execute("curvebuilding reload", server.createCommandSourceStack());
         } catch (CommandSyntaxException e) {
             fail(helper, "/curvebuilding reload failed: " + e.getMessage());
         }
 
-        assertTrue(helper, PosManager.get(curve.player) == null, "the curve stayed after the reload");
-        PlayerStore reloaded = CurveBuildingFabric.playerStore();
-        if (reloaded == null || reloaded == store) {
-            fail(helper, "the reload did not keep the curves in a new store");
-            return;
-        }
+        assertTrue(helper, current(curve.player) == null, "the curve stayed after the reload");
+        Players reloaded = CurveBuildingFabric.players();
+        assertTrue(helper, reloaded != players, "the reload kept the players");
         // A fake player is not among the players who are on, so its file is read here, as when a player joins
-        reloaded.load(uuid);
-        PosData read = PosManager.get(curve.player);
-        reloaded.unload(uuid);
+        reloaded.join(uuid);
+        PlacedCurve read = current(curve.player);
+        reloaded.leave(uuid);
         if (read == null) {
             fail(helper, "the curve in the file was not read");
             return;
         }
-        NavigableMap<Integer, CurvePoint> expected = new TreeMap<>();
-        expected.put(2, new CurvePoint(Vector3.at(1.5, 2.5, 3.5), null, null));
-        assertTrue(helper, read.points().equals(expected), "read " + read.points() + " in place of " + expected);
+        PlacedCurve expected = set.with(BezierCurve.EMPTY.set(2, Part.POINT, Vector3.at(1.5, 2.5, 3.5)));
+        assertTrue(helper, read.equals(expected), "read " + read + " in place of " + expected);
         helper.succeed();
     }
 
     //$ game_test
     @GameTest
     public void savedCurveIsLoadedWhereThePlayerIs(GameTestHelper helper) {
-        PlayerStore store = CurveBuildingFabric.playerStore();
-        if (store == null) {
-            fail(helper, "the curves of the players are not kept");
-            return;
-        }
+        Players players = CurveBuildingFabric.players();
         Curve curve = new Curve(helper);
         UUID uuid = curve.serverPlayer.getUUID();
-        store.load(uuid);
+        players.join(uuid);
         curve.run("//bcpos set 1", new BlockPos(1, 1, 3));
         curve.run("//bcpos set 2", new BlockPos(6, 1, 3));
         // Two spaces, which the name keeps in its quotes
         curve.run("//bcpos preset save \"red  bridge\"", new BlockPos(1, 1, 3));
-        PosData set = PosManager.get(curve.player);
-        assertTrue(helper, store.awaitWrites(Duration.ofSeconds(10)), "the file was not written in 10 seconds");
-        store.unload(uuid);
-        store.load(uuid);
-        boolean isRead = SavedCurves.get(uuid).containsKey("red  bridge");
+        PlacedCurve set = current(curve.player);
+        assertTrue(helper, players.awaitWrites(Duration.ofSeconds(10)), "the file was not written in 10 seconds");
+        players.leave(uuid);
+        players.join(uuid);
+        boolean isRead = players.get(uuid).saved().containsKey("red  bridge");
 
         curve.run("//bcpos preset load \"red  bridge\"", new BlockPos(4, 1, 5));
-        PosData loaded = PosManager.get(curve.player);
-        store.unload(uuid);
+        PlacedCurve loaded = current(curve.player);
+        players.leave(uuid);
         assertTrue(helper, isRead, "the curve saved as \"red  bridge\" was not read from the file");
         if (set == null || loaded == null) {
             fail(helper, "no curve was set or loaded");
             return;
         }
         // Moved as far as the player moved from where they saved it
-        NavigableMap<Integer, CurvePoint> expected = new TreeMap<>();
-        set.points().forEach((n, point) -> expected.put(n, point.moved(Vector3.at(3, 0, 2))));
-        assertTrue(helper, loaded.points().equals(expected), "loaded " + loaded.points() + " in place of " + expected);
+        PlacedCurve expected = set.with(set.curve().move(Vector3.at(3, 0, 2)));
+        assertTrue(helper, loaded.equals(expected), "loaded " + loaded + " in place of " + expected);
         helper.succeed();
     }
 
@@ -444,11 +426,15 @@ public class CurveBuildingGameTests {
         return new Vec3(absolute.getX() + 0.5, absolute.getY() + 0.5, absolute.getZ() + 0.5);
     }
 
+    /** The curve that {@code player} works on, or null without one. */
+    private static @Nullable PlacedCurve current(Player player) {
+        return CurveBuildingFabric.players().get(player.getUniqueId()).current();
+    }
+
     /** Checks that point {@code n} of the curve of {@code player} is at most {@code delta} from {@code expected}. */
     private static void assertPoint(GameTestHelper helper, Player player, int n, Vec3 expected, double delta) {
-        PosData posData = PosManager.get(player);
-        CurvePoint point = posData != null ? posData.points().get(n) : null;
-        Vector3 position = point != null ? point.point() : null;
+        PlacedCurve placed = current(player);
+        Vector3 position = placed != null ? placed.curve().position(n, Part.POINT) : null;
         boolean isThere = position != null && Math.abs(position.x() - expected.x()) <= delta
                 && Math.abs(position.y() - expected.y()) <= delta && Math.abs(position.z() - expected.z()) <= delta;
         assertTrue(helper, isThere, "point " + n + " is at " + position + ", not at " + expected);
@@ -543,7 +529,10 @@ public class CurveBuildingGameTests {
         void pos(int n, Part part, BlockPos pos) {
             BlockPos absolute = helper.absolutePos(pos);
             serverPlayer.setPos(absolute.getX() + 0.5, absolute.getY(), absolute.getZ() + 0.5);
-            PosManager.addPos(player, n, part);
+            Players players = CurveBuildingFabric.players();
+            Vector3 feet = adapt(player.getLocation().toVector());
+            players.set(player.getUniqueId(), players.get(player.getUniqueId())
+                    .withPoint(getWorldId(player.getWorld()), n, part, PosCoordinates.standing(feet)));
         }
 
         /** Builds the curve, as //bc without arguments does. */
@@ -553,7 +542,7 @@ public class CurveBuildingGameTests {
                         player,
                         BcArguments.parse(arguments),
                         CurveBuildingFabric.fabricConfig,
-                        PosManager.get(player),
+                        current(player),
                         ignored -> { }
                 );
             } catch (ArgumentException e) {

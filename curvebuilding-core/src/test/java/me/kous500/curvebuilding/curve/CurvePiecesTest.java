@@ -1,7 +1,6 @@
-package me.kous500.curvebuilding.commands.bc;
+package me.kous500.curvebuilding.curve;
 
-import me.kous500.curvebuilding.commands.bc.CurvePieces.Vertex;
-import me.kous500.curvebuilding.curve.BezierSegment;
+import me.kous500.curvebuilding.curve.CurvePieces.Vertex;
 import me.kous500.curvebuilding.math.Vector3;
 import org.junit.jupiter.api.Test;
 

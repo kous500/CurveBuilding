@@ -2,10 +2,10 @@ package me.kous500.curvebuilding.commands.pos;
 
 import com.google.gson.stream.JsonReader;
 import me.kous500.curvebuilding.commands.ArgumentException;
-import me.kous500.curvebuilding.curve.SavedCurves;
+import me.kous500.curvebuilding.curve.CurveJson;
+import me.kous500.curvebuilding.curve.SavedCurve;
 import me.kous500.curvebuilding.message.GameMessage;
 import me.kous500.curvebuilding.message.Message;
-import me.kous500.curvebuilding.storage.CurveJson;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -41,7 +41,7 @@ public final class CurveName {
      *
      * @param args the arguments of the command, split at each space
      * @param from the index of the first argument of the name
-     * @return the name, which {@link SavedCurves#isValidName} accepts, and where the arguments after it start
+     * @return the name, which {@link SavedCurve#isValidName} accepts, and where the arguments after it start
      * @throws ArgumentException when there is no name or it cannot be read, with the index of the argument with the
      *         problem
      */
@@ -57,10 +57,10 @@ public final class CurveName {
         Parsed parsed = args[first].startsWith("\"") ? quoted(args, first) : new Parsed(args[first], first + 1);
         String name = parsed.name();
         if (name.isEmpty()) throw new ArgumentException(Message.POS_NAME_EMPTY).at(first);
-        if (name.codePointCount(0, name.length()) > SavedCurves.MAX_NAME_LENGTH) {
-            throw new ArgumentException(Message.POS_NAME_TOO_LONG, SavedCurves.MAX_NAME_LENGTH).at(first);
+        if (name.codePointCount(0, name.length()) > SavedCurve.MAX_NAME_LENGTH) {
+            throw new ArgumentException(Message.POS_NAME_TOO_LONG, SavedCurve.MAX_NAME_LENGTH).at(first);
         }
-        if (!SavedCurves.isValidName(name)) throw new ArgumentException(Message.POS_NAME_INVALID).at(first);
+        if (!SavedCurve.isValidName(name)) throw new ArgumentException(Message.POS_NAME_INVALID).at(first);
         return parsed;
     }
 

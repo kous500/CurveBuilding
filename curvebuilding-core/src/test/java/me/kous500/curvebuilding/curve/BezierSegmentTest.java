@@ -7,8 +7,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
-import java.util.NavigableMap;
-import java.util.TreeMap;
 
 import static me.kous500.curvebuilding.math.VectorAssertions.assertVector;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -222,61 +220,6 @@ class BezierSegmentTest {
             BezierSegment point = new BezierSegment(A, A, A, A);
             assertEquals(1, point.fineness(20));
             assertEquals(0, point.length(point.fineness(20)));
-        }
-    }
-
-    @Nested
-    class Through {
-        private final Vector3 a = Vector3.at(0, 64, 0);
-        private final Vector3 aBack = Vector3.at(0, 64, 3);
-        private final Vector3 b = Vector3.at(10, 64, 0);
-        private final Vector3 bFront = Vector3.at(10, 64, -3);
-        private final Vector3 c = Vector3.at(20, 64, 0);
-
-        @Test
-        void connectsConsecutivePositionsThroughTheirHandles() {
-            NavigableMap<Integer, CurvePoint> points = new TreeMap<>();
-            points.put(1, new CurvePoint(a, null, aBack));
-            points.put(2, new CurvePoint(b, bFront, null));
-
-            assertEquals(List.of(new BezierSegment(a, aBack, bFront, b)), BezierSegment.through(points));
-        }
-
-        @Test
-        void missingHandlesFallBackToTheirPositions() {
-            NavigableMap<Integer, CurvePoint> points = new TreeMap<>();
-            points.put(1, new CurvePoint(a, null, null));
-            points.put(2, new CurvePoint(b, null, null));
-            points.put(3, new CurvePoint(c, null, null));
-
-            assertEquals(List.of(straight(a, b), straight(b, c)), BezierSegment.through(points));
-        }
-
-        @Test
-        void stopsAtTheFirstMissingPosition() {
-            NavigableMap<Integer, CurvePoint> points = new TreeMap<>();
-            points.put(1, new CurvePoint(a, null, null));
-            points.put(2, new CurvePoint(b, null, null));
-            points.put(4, new CurvePoint(c, null, null));
-            points.put(5, new CurvePoint(a, null, null));
-
-            assertEquals(1, BezierSegment.through(points).size());
-
-            points.put(3, new CurvePoint(null, bFront, null));
-            assertEquals(1, BezierSegment.through(points).size());
-        }
-
-        @Test
-        void hasNoSegmentsWithoutTwoPositions() {
-            NavigableMap<Integer, CurvePoint> points = new TreeMap<>();
-            assertTrue(BezierSegment.through(points).isEmpty());
-
-            points.put(1, new CurvePoint(a, null, null));
-            assertTrue(BezierSegment.through(points).isEmpty());
-
-            points.remove(1);
-            points.put(2, new CurvePoint(b, null, null));
-            assertTrue(BezierSegment.through(points).isEmpty());
         }
     }
 

@@ -1,5 +1,6 @@
 package me.kous500.curvebuilding.preview;
 
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.curve.CurvePoint;
 import me.kous500.curvebuilding.math.Vector3;
 import me.kous500.curvebuilding.preview.ParticleLayout.Kind;
@@ -19,12 +20,12 @@ class ParticleLayoutTest {
     private static final ParticleLayout.Settings SETTINGS = new ParticleLayout.Settings(4, 4, 10000);
     private static final Vector3 VIEWER = Vector3.at(0, 64, 0);
 
-    private static NavigableMap<Integer, CurvePoint> points(CurvePoint... points) {
+    private static BezierCurve curve(CurvePoint... points) {
         NavigableMap<Integer, CurvePoint> map = new TreeMap<>();
         for (int n = 1; n <= points.length; n++) {
             map.put(n, points[n - 1]);
         }
-        return map;
+        return new BezierCurve(map);
     }
 
     private static long count(List<Particle> particles, Kind kind) {
@@ -34,7 +35,7 @@ class ParticleLayoutTest {
     @Test
     void pointHasTheEdgesOfItsBlockAndACenter() {
         // The center of block (10, 64, 10)
-        NavigableMap<Integer, CurvePoint> point = points(new CurvePoint(Vector3.at(10.5, 64.5, 10.5), null, null));
+        BezierCurve point = curve(new CurvePoint(Vector3.at(10.5, 64.5, 10.5), null, null));
         List<Particle> particles = ParticleLayout.layout(point, VIEWER, 0, SETTINGS);
 
         // 8 corners and 3 more particles on each of the 12 edges, with 4 particles per block
@@ -51,7 +52,7 @@ class ParticleLayoutTest {
     @Test
     void firstAndLastPointsAreToldApart() {
         Vector3 a = Vector3.at(0, 64, 0);
-        NavigableMap<Integer, CurvePoint> curve = points(
+        BezierCurve curve = curve(
                 new CurvePoint(a, null, null),
                 new CurvePoint(a.add(5, 0, 0), null, null),
                 new CurvePoint(a.add(10, 0, 0), null, null)
@@ -66,7 +67,7 @@ class ParticleLayoutTest {
     @Test
     void handleHasACrossToTheCenterAndALine() {
         Vector3 point = Vector3.at(0, 64, 0);
-        NavigableMap<Integer, CurvePoint> handle = points(new CurvePoint(point, null, point.add(6, 0, 0)));
+        BezierCurve handle = curve(new CurvePoint(point, null, point.add(6, 0, 0)));
         List<Particle> particles = ParticleLayout.layout(handle, VIEWER, 0, SETTINGS);
 
         // 8 lines from the corners to the center, 4 * sqrt(3) / 2 = 3 steps each, both ends included
@@ -79,7 +80,7 @@ class ParticleLayoutTest {
     void crossWithTheLowestDensityHasItsCornersAndCenter() {
         Vector3 point = Vector3.at(0, 64, 0);
         ParticleLayout.Settings lowest = new ParticleLayout.Settings(1, 1, 10000);
-        NavigableMap<Integer, CurvePoint> handle = points(new CurvePoint(point, null, point.add(6, 0, 0)));
+        BezierCurve handle = curve(new CurvePoint(point, null, point.add(6, 0, 0)));
         List<Particle> particles = ParticleLayout.layout(handle, VIEWER, 0, lowest);
 
         List<Particle> cross = particles.stream().filter(particle -> particle.kind() == Kind.B).toList();
@@ -92,7 +93,7 @@ class ParticleLayoutTest {
     @Test
     void turnsSplitTheDotsOfTheLines() {
         Vector3 a = Vector3.at(0, 64, 0);
-        NavigableMap<Integer, CurvePoint> curve = points(
+        BezierCurve curve = curve(
                 new CurvePoint(a, null, a.add(0, 0, 8)),
                 new CurvePoint(a.add(20, 0, 0), a.add(20, 0, 8), null)
         );
@@ -114,7 +115,7 @@ class ParticleLayoutTest {
     @Test
     void dotsAreFurtherApartFarFromTheViewer() {
         Vector3 a = Vector3.at(0, 64, 0);
-        NavigableMap<Integer, CurvePoint> line = points(
+        BezierCurve line = curve(
                 new CurvePoint(a, null, null),
                 new CurvePoint(a.add(30, 0, 0), null, null)
         );
@@ -128,7 +129,7 @@ class ParticleLayoutTest {
     @Test
     void curveLongerThanTheMaximumIsNotShown() {
         Vector3 a = Vector3.at(0, 64, 0);
-        NavigableMap<Integer, CurvePoint> line = points(
+        BezierCurve line = curve(
                 new CurvePoint(a, null, null),
                 new CurvePoint(a.add(30, 0, 0), null, null)
         );

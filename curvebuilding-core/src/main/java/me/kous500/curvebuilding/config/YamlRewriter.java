@@ -1,7 +1,7 @@
 package me.kous500.curvebuilding.config;
 
 import me.kous500.curvebuilding.config.YamlConfig.InvalidValue;
-import me.kous500.curvebuilding.storage.SafeFiles;
+import me.kous500.curvebuilding.file.SafeFiles;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;

@@ -3,8 +3,8 @@ package me.kous500.curvebuilding.commands.bc;
 import com.sk89q.worldedit.entity.Player;
 import me.kous500.curvebuilding.commands.ArgumentException;
 import me.kous500.curvebuilding.config.Config;
-import me.kous500.curvebuilding.curve.PosData;
-import me.kous500.curvebuilding.curve.PosManager;
+import me.kous500.curvebuilding.curve.PlacedCurve;
+import me.kous500.curvebuilding.player.Players;
 
 /**
  * Runs {@code //bc} on every platform.
@@ -21,10 +21,11 @@ public final class BcCommand {
      * @param player the player who ran the command
      * @param args the arguments of the command
      * @param config the config in use
+     * @param players the data of the players, with the curve
      * @return whether the arguments could be used
      */
-    public static boolean bcCommand(Player player, String[] args, Config config) {
-        return bcCommand(player, args, config, EditRunner.DIRECT);
+    public static boolean bcCommand(Player player, String[] args, Config config, Players players) {
+        return bcCommand(player, args, config, players, EditRunner.DIRECT);
     }
 
     /**
@@ -35,10 +36,16 @@ public final class BcCommand {
      * @param player the player who ran the command
      * @param args the arguments of the command
      * @param config the config in use
+     * @param players the data of the players, with the curve
      * @param runner runs the edit
      * @return whether the arguments could be used
      */
-    public static boolean bcCommand(Player player, String[] args, Config config, EditRunner runner) {
+    public static boolean bcCommand(
+            Player player,
+            String[] args,
+            Config config,
+            Players players,
+            EditRunner runner) {
         BcArguments arguments;
         try {
             arguments = BcArguments.parse(args);
@@ -46,8 +53,7 @@ public final class BcCommand {
             e.show(player, "bc", args);
             return false;
         }
-        PosData posData = PosManager.get(player);
-        PosData curve = posData == null ? null : posData.copy();
+        PlacedCurve curve = players.get(player.getUniqueId()).current();
         runner.run(player, started -> BcEdit.build(player, arguments, config, curve, started));
         return true;
     }

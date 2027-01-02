@@ -1,15 +1,17 @@
 package me.kous500.curvebuilding.storage;
 
 import me.kous500.curvebuilding.RecordingConsole;
-import me.kous500.curvebuilding.curve.CurvePoint;
-import me.kous500.curvebuilding.curve.PosData;
-import me.kous500.curvebuilding.curve.PosManager;
-import me.kous500.curvebuilding.curve.SavedCurves;
-import me.kous500.curvebuilding.curve.StoredCurve;
+import me.kous500.curvebuilding.curve.BezierCurve;
+import me.kous500.curvebuilding.curve.CurvePoint.Part;
+import me.kous500.curvebuilding.curve.PlacedCurve;
+import me.kous500.curvebuilding.curve.SavedCurve;
 import me.kous500.curvebuilding.log.Console;
 import me.kous500.curvebuilding.log.Log;
 import me.kous500.curvebuilding.math.BlockVector3;
 import me.kous500.curvebuilding.math.Vector3;
+import me.kous500.curvebuilding.player.PlayerData;
+import me.kous500.curvebuilding.player.Players;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,10 +23,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import java.util.NavigableMap;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -35,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Keeps the curves of the players in their files. */
+/** Keeps the data of the players in their files, as {@link Players} uses the store. */
 class PlayerStoreTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final UUID PLAYER = UUID.fromString("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
@@ -45,7 +44,7 @@ class PlayerStoreTest {
 
     private Path file;
     private ExecutorService writer;
-    private PlayerStore store;
+    private Players players;
     private Console previousConsole;
     private RecordingConsole console;
 
@@ -56,78 +55,68 @@ class PlayerStoreTest {
         Log.setConsole(console);
         file = temp.resolve("players/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0.json");
         writer = Executors.newSingleThreadExecutor();
-        store = PlayerStore.start(temp, Clock.systemUTC(), writer);
+        players = new Players(new PlayerStore(temp, Clock.systemUTC(), writer));
     }
 
     @AfterEach
     void tearDown() {
-        store.close();
-        PosManager.clearPosMap();
+        players.close();
         Log.setConsole(previousConsole);
     }
 
     @Test
     void changedCurveIsWrittenAndReadWhenThePlayerJoinsAgain() throws IOException {
-        store.load(PLAYER);
-        assertNull(PosManager.getPosMap().get(PLAYER));
+        players.join(PLAYER);
+        assertNull(players.get(PLAYER).current());
 
         change(curve(1));
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
         assertTrue(Files.readString(file).contains("\"point\": [1.0, 2.0, 3.0]"));
 
-        store.unload(PLAYER);
-        assertNull(PosManager.getPosMap().get(PLAYER));
-        store.load(PLAYER);
+        players.leave(PLAYER);
+        assertNull(players.get(PLAYER).current());
+        players.join(PLAYER);
 
-        PosData posData = PosManager.getPosMap().get(PLAYER);
-        assertEquals("world", posData.worldId());
-        assertEquals(points(1), posData.points());
+        assertEquals(curve(1), players.get(PLAYER).current());
         assertEquals(List.of(), console.entries);
     }
 
     @Test
     void newestCurveIsWrittenLast() throws IOException {
-        store.load(PLAYER);
+        players.join(PLAYER);
 
         for (int x = 1; x <= 50; x++) {
             change(curve(x));
         }
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertTrue(Files.readString(file).contains("\"point\": [50.0, 2.0, 3.0]"));
     }
 
     @Test
     void playerWhoJoinsBeforeTheFileIsWrittenGetsTheNewestCurve() {
-        CountDownLatch release = new CountDownLatch(1);
-        writer.execute(() -> {
-            try {
-                release.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
-        store.load(PLAYER);
+        CountDownLatch release = blockWriter();
+        players.join(PLAYER);
         change(curve(1));
-        store.unload(PLAYER);
+        players.leave(PLAYER);
 
-        store.load(PLAYER);
+        players.join(PLAYER);
 
         assertFalse(Files.exists(file));
-        assertEquals(points(1), PosManager.getPosMap().get(PLAYER).points());
+        assertEquals(curve(1), players.get(PLAYER).current());
         release.countDown();
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
         assertTrue(Files.exists(file));
     }
 
     @Test
     void removedCurveRemovesTheFile() {
-        store.load(PLAYER);
+        players.join(PLAYER);
         change(curve(1));
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         change(null);
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertFalse(Files.exists(file));
     }
@@ -135,12 +124,12 @@ class PlayerStoreTest {
     @Test
     void otherEntriesStayWhenTheCurveChanges() throws IOException {
         write("{\"version\": 1, \"note\": {\"a\": 1}}");
-        store.load(PLAYER);
+        players.join(PLAYER);
 
         change(curve(1));
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
         change(null);
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertEquals("""
                 {
@@ -156,11 +145,11 @@ class PlayerStoreTest {
     void fileOfANewerVersionIsNotWritten() throws IOException {
         String text = "{\"version\": 2}";
         write(text);
-        store.load(PLAYER);
+        players.join(PLAYER);
 
         change(curve(1));
         change(null);
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertEquals(text, Files.readString(file));
     }
@@ -168,45 +157,58 @@ class PlayerStoreTest {
     @Test
     void curveOfAPlayerWhoIsNotLoadedIsNotWritten() {
         change(curve(1));
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertFalse(Files.exists(file));
     }
 
     @Test
-    void closedStoreIsNotToldOfTheChanges() {
-        store.load(PLAYER);
-        store.close();
+    void changesAfterClosingAreNotWritten() {
+        players.join(PLAYER);
+        players.close();
 
         change(curve(1));
 
         assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void curveSavedAgainAfterAFailedWriteIsWritten() throws IOException {
+        // A file in the place of the folder, so that nothing can be written into it
+        Path folder = file.getParent();
+        Files.createFile(folder);
+        players.join(PLAYER);
+        SavedCurve saved = new SavedCurve("world", null, BezierCurve.EMPTY);
+        players.set(PLAYER, players.get(PLAYER).withSaved("a", saved));
+        assertTrue(players.awaitWrites(TIMEOUT));
+        assertEquals(1, console.entries.size());
+        Files.delete(folder);
+
+        players.set(PLAYER, players.get(PLAYER).withSaved("a", saved));
+        assertTrue(players.awaitWrites(TIMEOUT));
+
+        players.leave(PLAYER);
+        players.join(PLAYER);
+        assertEquals(Set.of("a"), players.get(PLAYER).saved().keySet());
     }
 
     @Test
     void storeWritesTheFilesWaitingWhenItCloses() {
-        store.load(PLAYER);
+        players.join(PLAYER);
         change(curve(1));
 
-        store.close();
+        players.close();
 
         assertTrue(Files.exists(file));
     }
 
     @Test
     void closeWaitsUntilTheFilesAreWritten() throws InterruptedException {
-        CountDownLatch release = new CountDownLatch(1);
-        writer.execute(() -> {
-            try {
-                release.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
-        store.load(PLAYER);
+        CountDownLatch release = blockWriter();
+        players.join(PLAYER);
         change(curve(1));
 
-        Thread closing = new Thread(store::close);
+        Thread closing = new Thread(players::close);
         closing.start();
         closing.join(500);
         assertTrue(closing.isAlive(), "close returned before the file was written");
@@ -222,13 +224,13 @@ class PlayerStoreTest {
     @Test
     void savedCurvesAreReadWhenThePlayerJoinsAndWrittenWhenTheyChange() throws IOException {
         write("{\"version\": 1, \"saved\": {\"a\": {\"type\": \"bezier\", \"world\": \"w\", \"points\": {}}}}");
-        store.load(PLAYER);
-        assertEquals(Set.of("a"), SavedCurves.get(PLAYER).keySet());
-        assertTrue(SavedCurves.isChangeable(PLAYER));
+        players.join(PLAYER);
+        assertEquals(Set.of("a"), players.get(PLAYER).saved().keySet());
+        assertTrue(players.canSave(PLAYER));
 
-        SavedCurves.put(PLAYER, "b", StoredCurve.bezier("world", BlockVector3.at(1, 2, 3), points(1)));
-        SavedCurves.remove(PLAYER, "a");
-        assertTrue(store.awaitWrites(TIMEOUT));
+        SavedCurve saved = new SavedCurve("world", BlockVector3.at(1, 2, 3), curve(1).curve());
+        players.set(PLAYER, players.get(PLAYER).withSaved("b", saved).withoutSaved("a"));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertEquals("""
                 {
@@ -247,10 +249,10 @@ class PlayerStoreTest {
                   }
                 }
                 """, Files.readString(file));
-        store.unload(PLAYER);
-        assertEquals(Map.of(), SavedCurves.get(PLAYER));
-        store.load(PLAYER);
-        assertEquals(Set.of("b"), SavedCurves.get(PLAYER).keySet());
+        players.leave(PLAYER);
+        assertEquals(PlayerData.EMPTY, players.get(PLAYER));
+        players.join(PLAYER);
+        assertEquals(Set.of("b"), players.get(PLAYER).saved().keySet());
     }
 
     @Test
@@ -259,11 +261,11 @@ class PlayerStoreTest {
                 {"version": 1, "current": {"type": "arc", "world": "w", "radius": 1},
                  "saved": {"a": {"type": "bezier", "world": "w", "points": {}}}}
                 """);
-        store.load(PLAYER);
-        assertNull(PosManager.getPosMap().get(PLAYER));
+        players.join(PLAYER);
+        assertNull(players.get(PLAYER).current());
 
-        SavedCurves.remove(PLAYER, "a");
-        assertTrue(store.awaitWrites(TIMEOUT));
+        players.set(PLAYER, players.get(PLAYER).withoutSaved("a"));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertEquals("""
                 {
@@ -278,13 +280,30 @@ class PlayerStoreTest {
     }
 
     @Test
+    void curveKeepsItsOtherEntriesUntilItChanges() throws IOException {
+        write("""
+                {"version": 1, "current": {"type": "bezier", "world": "world", "note": 1, "points": {}}}
+                """);
+        players.join(PLAYER);
+
+        SavedCurve saved = new SavedCurve("world", null, BezierCurve.EMPTY);
+        players.set(PLAYER, players.get(PLAYER).withSaved("a", saved));
+        assertTrue(players.awaitWrites(TIMEOUT));
+        assertTrue(Files.readString(file).contains("\"note\": 1"));
+
+        change(curve(1));
+        assertTrue(players.awaitWrites(TIMEOUT));
+        assertFalse(Files.readString(file).contains("\"note\": 1"));
+    }
+
+    @Test
     void savedCurvesStayWhenTheCurveChanges() throws IOException {
         write("{\"version\": 1, \"saved\": {\"a\": {\"type\": \"bezier\", \"world\": \"w\", \"points\": {}}}}");
-        store.load(PLAYER);
+        players.join(PLAYER);
 
         change(curve(1));
         change(null);
-        assertTrue(store.awaitWrites(TIMEOUT));
+        assertTrue(players.awaitWrites(TIMEOUT));
 
         assertEquals("""
                 {
@@ -304,37 +323,31 @@ class PlayerStoreTest {
     void savedCurvesOfAFileThatIsNotWrittenCannotChange() throws IOException {
         write("{\"version\": 2}");
 
-        store.load(PLAYER);
+        players.join(PLAYER);
 
-        assertFalse(SavedCurves.isChangeable(PLAYER));
+        assertFalse(players.canSave(PLAYER));
     }
 
-    @Test
-    void closedStoreRemovesTheSavedCurves() {
-        store.load(PLAYER);
-        SavedCurves.put(PLAYER, "a", StoredCurve.bezier("world", BlockVector3.at(0, 0, 0), points(1)));
-
-        store.close();
-
-        assertEquals(Map.of(), SavedCurves.get(PLAYER));
-        assertFalse(SavedCurves.isChangeable(PLAYER));
-        assertTrue(Files.exists(file));
+    /** Keeps the writer busy, so that no file is written until the latch it returns is counted down. */
+    private CountDownLatch blockWriter() {
+        CountDownLatch release = new CountDownLatch(1);
+        writer.execute(() -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        return release;
     }
 
-    /** Gives the player {@code posData} and tells the store, as the commands that change a curve do. */
-    private void change(PosData posData) {
-        PosManager.setCurve(PLAYER, posData);
-        store.curveChanged(PLAYER);
+    /** Gives the player {@code curve} to work on. */
+    private void change(@Nullable PlacedCurve curve) {
+        players.set(PLAYER, players.get(PLAYER).withCurrent(curve));
     }
 
-    private static PosData curve(int x) {
-        return new PosData("world", points(x));
-    }
-
-    private static NavigableMap<Integer, CurvePoint> points(int x) {
-        NavigableMap<Integer, CurvePoint> points = new TreeMap<>();
-        points.put(1, new CurvePoint(Vector3.at(x, 2, 3), null, null));
-        return points;
+    private static PlacedCurve curve(int x) {
+        return new PlacedCurve("world", BezierCurve.EMPTY.set(1, Part.POINT, Vector3.at(x, 2, 3)));
     }
 
     private void write(String text) throws IOException {
