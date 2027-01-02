@@ -17,8 +17,9 @@ notes are written by hand in the style below, and a maintainer pastes them into 
      every change since then, including those already in `0.7.0-alpha.1` or `0.7.0-rc.1`;
    - for a pre-release such as `0.7.0-rc.2`, the latest earlier release of any kind.
 3. List the pull requests in the range: `git log --first-parent --format=%s <previous>..<new>`. Each squash
-   commit ends with `(#<number>)`. Read each one with `gh pr view <number> --json title,body` and look at the
-   diff (`git show <commit>`) when the title does not say enough for users.
+   commit ends with `(#<number>)`. Read each one with `gh pr view <number> --json title,body`. What changes for
+   users is under "For players and server owners"; look at the rest of the description and the diff
+   (`git show <commit>`) when that heading is missing or does not say enough.
 4. Find the supported versions:
    - Fabric: one jar per `curvebuilding-fabric/versions/<version>/`; `minecraft_min` and `minecraft_max` in its
      `gradle.properties`.

@@ -2,13 +2,11 @@
 
 
 
-## How it was tested
+## For players and server owners
 
-- Minecraft version:
-- Server software / loader:
-- WorldEdit / FastAsyncWorldEdit version:
+- BREAKING:
 
 ## Notes
 
+- Tried in the game:
 - Closes #
-- BREAKING:
