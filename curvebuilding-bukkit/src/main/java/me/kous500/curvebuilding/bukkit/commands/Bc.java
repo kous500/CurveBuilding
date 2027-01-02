@@ -4,6 +4,7 @@ import me.kous500.curvebuilding.commands.bc.BcCompletion;
 import me.kous500.curvebuilding.commands.bc.EditRunner;
 import me.kous500.curvebuilding.config.Config;
 import me.kous500.curvebuilding.message.Message;
+import me.kous500.curvebuilding.player.Players;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
@@ -21,22 +22,26 @@ import static me.kous500.curvebuilding.message.Messages.getMessage;
  */
 public class Bc implements TabExecutor {
     private final Supplier<Config> config;
+    private final Supplier<Players> players;
     private final EditRunner runner = FaweQueue.find();
 
     /**
-     * The command, which reads the config in use from {@code config} each time it runs.
+     * The command, which reads the config and the players in use from {@code config} and {@code players} each time it
+     * runs.
      *
      * @param config gives the config in use
+     * @param players gives the data of the players in use
      */
-    public Bc(Supplier<Config> config) {
+    public Bc(Supplier<Config> config, Supplier<Players> players) {
         this.config = config;
+        this.players = players;
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         // An error was already shown, so Bukkit should not add the usage from plugin.yml
         if (sender instanceof Player player) {
-            bcCommand(adapt(player), args, config.get(), runner);
+            bcCommand(adapt(player), args, config.get(), players.get(), runner);
         } else {
             sender.sendMessage(getMessage(Message.NON_PLAYER_EXECUTION));
         }

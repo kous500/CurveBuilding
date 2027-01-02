@@ -8,9 +8,11 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.world.World;
+import me.kous500.curvebuilding.commands.ShownLength;
 import me.kous500.curvebuilding.config.Config;
 import me.kous500.curvebuilding.curve.BezierSegment;
-import me.kous500.curvebuilding.curve.PosData;
+import me.kous500.curvebuilding.curve.CurvePoint.Part;
+import me.kous500.curvebuilding.curve.PlacedCurve;
 import me.kous500.curvebuilding.math.BlockVector3;
 import me.kous500.curvebuilding.message.Chat;
 import me.kous500.curvebuilding.message.Message;
@@ -19,7 +21,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import static me.kous500.curvebuilding.WorldeditAdapter.adapt;
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.adapt;
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.getWorldId;
 
 /** Builds the curve of {@code //bc} in the world, with WorldEdit, and replies to the player. */
 public final class BcEdit {
@@ -35,20 +38,20 @@ public final class BcEdit {
     }
 
     /**
-     * Builds the curve of {@code posData} with the blocks of the selection of {@code player}, as one change that
-     * {@code //undo} takes back.
+     * Builds {@code placed} with the blocks of the selection of {@code player}, as one change that {@code //undo}
+     * takes back.
      *
      * @param player the player who ran the command, whose selection is used
      * @param arguments the arguments of {@code //bc}
      * @param config the config in use, for the limits
-     * @param posData the curve, which must not change while it is built, or null without one
+     * @param placed the curve, or null without one
      * @param started given the edit session before anything is read or placed with it
      */
     public static void build(
             Player player,
             BcArguments arguments,
             Config config,
-            @Nullable PosData posData,
+            @Nullable PlacedCurve placed,
             Consumer<EditSession> started) {
         LocalSession session = WorldEdit.getInstance().getSessionManager().get(player);
         World world = session.getSelectionWorld();
@@ -66,10 +69,10 @@ public final class BcEdit {
             if (world == null) throw new IncompleteRegionException();
             Region region = session.getSelection(world);
 
-            if (posData == null || posData.points().get(1) == null || posData.points().get(1).point() == null) {
+            if (placed == null || placed.curve().position(1, Part.POINT) == null) {
                 throw new IncompletePosException();
             }
-            if (!posData.isIn(world)) throw new IncompleteRegionException();
+            if (!placed.isIn(getWorldId(world))) throw new IncompleteRegionException();
 
             // Every block of the selection is read before the curve is built; a huge selection would freeze the
             // server, so the limit applies to it too
@@ -91,7 +94,7 @@ public final class BcEdit {
                     maxBlocks,
                     config.maxSetLength
             );
-            for (BezierSegment segment : BezierSegment.through(posData.points())) {
+            for (BezierSegment segment : placed.curve().segments()) {
                 layout.add(segment);
             }
 
@@ -100,7 +103,7 @@ public final class BcEdit {
             }
 
             Chat.info(player, Message.BC_CHANGED, editSession.size());
-            Chat.info(player, Message.BC_LENGTH, Math.round(layout.length() * 100) / 100.0);
+            Chat.info(player, Message.BC_LENGTH, ShownLength.rounded(layout.length()));
         } catch (IncompleteRegionException e) {
             Chat.error(player, Message.INCOMPLETE_REGION);
         } catch (IncompletePosException e) {

@@ -4,9 +4,9 @@ import com.github.fierioziy.particlenativeapi.api.packet.ParticlePacket;
 import com.github.fierioziy.particlenativeapi.api.particle.ParticleList_1_13;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import me.kous500.curvebuilding.bukkit.config.BukkitConfig;
-import me.kous500.curvebuilding.curve.CurvePoint;
-import me.kous500.curvebuilding.curve.PosData;
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.math.Vector3;
+import me.kous500.curvebuilding.player.Players;
 import me.kous500.curvebuilding.preview.ParticleLayout;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -19,13 +19,9 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.NavigableMap;
-import java.util.UUID;
 
 import static me.kous500.curvebuilding.bukkit.CurveBuildingPlugin.particles_1_13;
-import static me.kous500.curvebuilding.curve.PosManager.getPosMap;
-import static org.bukkit.Bukkit.getPlayer;
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.getWorldId;
 
 /**
  * Shows the curve positions of each player with particles. The players and their positions are taken on the server
@@ -41,12 +37,13 @@ public class SendParticles {
      *
      * @param plugin the plugin to run the tasks for
      * @param config the config for the particles
+     * @param players the data of the players, with the curves
      */
-    public static synchronized void start(Plugin plugin, BukkitConfig config) {
+    public static synchronized void start(Plugin plugin, BukkitConfig config, Players players) {
         stop();
         ParticleList_1_13 particleList = particles_1_13;
         if (particleList == null) return;
-        SendParticles sendParticles = new SendParticles(plugin, config, particleList);
+        SendParticles sendParticles = new SendParticles(plugin, config, players, particleList);
         task = Bukkit.getScheduler().runTaskTimer(plugin, sendParticles::copyAndSend, 0, PERIOD_TICKS);
     }
 
@@ -60,41 +57,35 @@ public class SendParticles {
         }
     }
 
-    /** The positions of a player and where the player is, taken on the server thread. */
-    private record Target(
-            Player player,
-            World world,
-            NavigableMap<Integer, CurvePoint> positions,
-            Vector3 playerPosition) {}
+    /** The curve of a player and where the player is, taken on the server thread. */
+    private record Target(Player player, World world, BezierCurve curve, Vector3 playerPosition) {}
 
     private final Plugin plugin;
     private final BukkitConfig config;
+    private final Players players;
     private final ParticleList_1_13 particleList;
     private final ParticleLayout.Settings settings;
     // Each run sends the next turn of the dots of the lines
     private int turn = 0;
 
-    private SendParticles(Plugin plugin, BukkitConfig config, ParticleList_1_13 particleList) {
+    private SendParticles(Plugin plugin, BukkitConfig config, Players players, ParticleList_1_13 particleList) {
         this.plugin = plugin;
         this.config = config;
+        this.players = players;
         this.particleList = particleList;
         this.settings = new ParticleLayout.Settings(config.posDensity, config.lineDensity, config.lineMaxLength);
     }
 
     private void copyAndSend() {
         List<Target> targets = new ArrayList<>();
-        for (Map.Entry<UUID, PosData> entry : getPosMap().entrySet()) {
-            PosData posData = entry.getValue();
-            Player player = getPlayer(entry.getKey());
-            if (player == null || !posData.isIn(BukkitAdapter.adapt(player.getWorld()))) continue;
-
-            // Never changed, so it can be read from the asynchronous task
-            NavigableMap<Integer, CurvePoint> positions = posData.points();
-            if (positions.isEmpty()) continue;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            String world = getWorldId(BukkitAdapter.adapt(player.getWorld()));
+            BezierCurve curve = players.get(player.getUniqueId()).curveIn(world);
+            if (curve.isEmpty()) continue;
 
             Location location = player.getLocation();
             Vector3 playerPosition = Vector3.at(location.getX(), location.getY(), location.getZ());
-            targets.add(new Target(player, player.getWorld(), positions, playerPosition));
+            targets.add(new Target(player, player.getWorld(), curve, playerPosition));
         }
 
         int turn = this.turn;
@@ -110,7 +101,7 @@ public class SendParticles {
 
     private void send(Target target, int turn) {
         List<ParticleLayout.Particle> particles = ParticleLayout.layout(
-                target.positions(),
+                target.curve(),
                 target.playerPosition(),
                 turn,
                 settings

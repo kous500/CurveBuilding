@@ -6,15 +6,19 @@ import me.kous500.curvebuilding.config.ResourceFiles;
 import me.kous500.curvebuilding.config.YamlConfig;
 import me.kous500.curvebuilding.config.YamlRewriter;
 import me.kous500.curvebuilding.message.Messages;
+import me.kous500.curvebuilding.player.Players;
+import me.kous500.curvebuilding.storage.PlayerStore;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Collection;
+import java.util.UUID;
 import java.util.function.Function;
 
 import static me.kous500.curvebuilding.log.Log.console;
 
-/** Reads the files that every platform shares. */
+/** Reads the files that every platform shares, and starts keeping the data of the players. */
 public final class CurveBuilding {
     private static final String CONFIG = "config.yml";
     private static final String BACKUPS = "backups";
@@ -65,6 +69,33 @@ public final class CurveBuilding {
             ClassLoader jar,
             Function<YamlConfig, ? extends Config> readConfig) {
         return new ConfigFile(dataFolder.resolve(CONFIG), jar, dataFolder.resolve(BACKUPS), readConfig::apply);
+    }
+
+    /**
+     * Starts keeping the data of the players in the files in {@code folder}. None is read yet: call
+     * {@link Players#join} for each player who joins.
+     *
+     * @param folder the folder that has the files of the players and their backups
+     * @return the players
+     */
+    public static Players startPlayers(Path folder) {
+        return new Players(PlayerStore.start(folder));
+    }
+
+    /**
+     * Starts over with the files of the players: waits until the data in {@code players} is written and closes them,
+     * and reads the data of the players who are on from their files.
+     *
+     * @param players the players until now, which are not to be used any more
+     * @param folder the folder that has the files of the players and their backups
+     * @param online the UUIDs of the players who are on, as they do not join again
+     * @return the players from now on
+     */
+    public static Players reloadPlayers(Players players, Path folder, Collection<UUID> online) {
+        players.close();
+        Players reloaded = startPlayers(folder);
+        online.forEach(reloaded::join);
+        return reloaded;
     }
 
     private static Path messageFile(@Nullable String setting, Path dataFolder) {

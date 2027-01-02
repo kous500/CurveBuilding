@@ -9,12 +9,14 @@ import me.kous500.curvebuilding.commands.config.ConfigCommand.Reply;
 import me.kous500.curvebuilding.fabric.compat.FabricCompat;
 import me.kous500.curvebuilding.message.Chat;
 import me.kous500.curvebuilding.message.Message;
+import me.kous500.curvebuilding.player.Players;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static com.mojang.brigadier.arguments.StringArgumentType.word;
 import static me.kous500.curvebuilding.fabric.commands.RunCommand.runLogged;
@@ -40,11 +42,13 @@ public final class CurveBuildingCommand {
      * @param dispatcher the dispatcher to register it with
      * @param reload reads the files again, those of the players among them
      * @param config shows and sets the values of config.yml, with {@code reload} after a value is set
+     * @param players gives the data of the players in use, which {@code reload} replaces
      */
     public static void register(
             CommandDispatcher<CommandSourceStack> dispatcher,
             Runnable reload,
-            ConfigCommand config) {
+            ConfigCommand config,
+            Supplier<Players> players) {
         SuggestionProvider<CommandSourceStack> suggestions = CoreSuggestions.of(args -> args.length >= 1
                 ? config.complete(Arrays.copyOfRange(args, 1, args.length))
                 : List.of());
@@ -55,7 +59,7 @@ public final class CurveBuildingCommand {
                 Reply reply = config.run(Arrays.copyOfRange(args, 1, args.length));
                 // Brigadier only runs this with a key, and at most a value after it, which config always answers
                 if (reply == null) reply = new Reply(Message.INCORRECT_ARGUMENT, true);
-                if (reply.message() == Message.CONFIG_SET) resendPositions(context.getSource());
+                if (reply.message() == Message.CONFIG_SET) resendPositions(context.getSource(), players.get());
                 send(context.getSource(), reply);
                 return reply.error() ? 0 : 1;
             }
@@ -70,7 +74,7 @@ public final class CurveBuildingCommand {
                 .requires(FabricCompat::isGameMaster)
                 .then(literal("reload").executes(context -> {
                     reload.run();
-                    resendPositions(context.getSource());
+                    resendPositions(context.getSource(), players.get());
                     send(context.getSource(), new Reply(Message.RELOADED, false));
                     return 1;
                 }))
@@ -81,9 +85,9 @@ public final class CurveBuildingCommand {
     }
 
     /** Tells every player's client which positions they have. */
-    private static void resendPositions(CommandSourceStack source) {
+    private static void resendPositions(CommandSourceStack source, Players players) {
         for (ServerPlayer player : source.getServer().getPlayerList().getPlayers()) {
-            sendPosPacket(player);
+            sendPosPacket(player, players);
         }
     }
 

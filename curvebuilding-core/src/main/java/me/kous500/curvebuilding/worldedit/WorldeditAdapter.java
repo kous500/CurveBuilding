@@ -1,4 +1,4 @@
-package me.kous500.curvebuilding;
+package me.kous500.curvebuilding.worldedit;
 
 import me.kous500.curvebuilding.math.BlockVector3;
 import me.kous500.curvebuilding.math.Vector3;

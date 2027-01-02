@@ -73,6 +73,22 @@ public final class PosCoordinates {
     }
 
     /**
+     * The position of a point set where a player stands: x and z of the feet go to the nearest half block, the center
+     * or an edge of a block, and y to the middle of the block the feet are in.
+     *
+     * @param feet the position of the feet
+     * @return the position of the point
+     */
+    public static Vector3 standing(Vector3 feet) {
+        return Vector3.at(nearestHalfBlock(feet.x()), Math.floor(feet.y()) + 0.5, nearestHalfBlock(feet.z()));
+    }
+
+    /** {@code value} to the nearest multiple of 0.5, upwards when it is halfway between two. */
+    private static double nearestHalfBlock(double value) {
+        return Math.round(value * 2) / 2.0;
+    }
+
+    /**
      * The position at these coordinates, not rounded, for a player at {@code feet} looking at {@code yaw} and
      * {@code pitch}. For {@code ^}, the directions are computed as in Minecraft 26.3, with its table of sines.
      *

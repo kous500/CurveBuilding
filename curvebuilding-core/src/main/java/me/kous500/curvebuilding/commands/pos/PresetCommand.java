@@ -5,39 +5,38 @@ import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
 import com.sk89q.worldedit.util.formatting.text.format.TextColor;
-import me.kous500.curvebuilding.WorldeditAdapter;
 import me.kous500.curvebuilding.commands.ArgumentException;
 import me.kous500.curvebuilding.commands.IntegerArgument;
-import me.kous500.curvebuilding.commands.bc.CurveLength;
+import me.kous500.curvebuilding.commands.ShownLength;
 import me.kous500.curvebuilding.config.Config;
-import me.kous500.curvebuilding.curve.CurvePoint;
-import me.kous500.curvebuilding.curve.PosData;
-import me.kous500.curvebuilding.curve.PosManager;
-import me.kous500.curvebuilding.curve.SavedCurves;
-import me.kous500.curvebuilding.curve.StoredCurve;
+import me.kous500.curvebuilding.curve.BezierCurve;
+import me.kous500.curvebuilding.curve.PlacedCurve;
+import me.kous500.curvebuilding.curve.SavedCurve;
+import me.kous500.curvebuilding.curve.UnknownCurve;
 import me.kous500.curvebuilding.math.BlockVector3;
-import me.kous500.curvebuilding.math.Vector3;
 import me.kous500.curvebuilding.message.Chat;
 import me.kous500.curvebuilding.message.GameMessage;
 import me.kous500.curvebuilding.message.Message;
+import me.kous500.curvebuilding.player.PlayerData;
+import me.kous500.curvebuilding.player.Players;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
-import java.util.TreeMap;
 import java.util.UUID;
 
-import static me.kous500.curvebuilding.WorldeditAdapter.adapt;
 import static me.kous500.curvebuilding.commands.CommandArguments.read;
 import static me.kous500.curvebuilding.commands.pos.CurveDetails.button;
 import static me.kous500.curvebuilding.message.Messages.getMessage;
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.adapt;
+import static me.kous500.curvebuilding.worldedit.WorldeditAdapter.getWorldId;
 
 /**
- * Runs {@code //bcpos preset}, for the curves a player saves by name ({@link SavedCurves}), with its subcommands in
- * {@link PresetSubcommand}. Names are shown as text without quotes (see {@link CurveName#shown}), and put in the
- * commands of the buttons as they are to be typed (see {@link CurveName#typed}).
+ * Runs {@code //bcpos preset}, for the curves a player saves by name ({@link PlayerData#saved()}), with its
+ * subcommands in {@link PresetSubcommand}. Names are shown as text without quotes (see {@link CurveName#shown}), and
+ * put in the commands of the buttons as they are to be typed (see {@link CurveName#typed}).
  */
 final class PresetCommand {
     /** The index in the arguments of {@code //bcpos} of the first argument after the subcommand of {@code preset}. */
@@ -62,14 +61,14 @@ final class PresetCommand {
      * Runs {@code //bcpos preset} with {@code args}, the arguments of {@code //bcpos}: the {@link PresetSubcommand} in
      * {@code args[1]}, then its arguments.
      */
-    static void run(Player player, String[] args, Config config) throws ArgumentException {
+    static void run(Player player, String[] args, Config config, Players players) throws ArgumentException {
         PresetSubcommand subcommand = read(args, 1, PresetSubcommand::parse);
         switch (subcommand) {
-            case SAVE -> save(player, args, config);
-            case LOAD -> load(player, args);
-            case DELETE -> delete(player, args);
-            case LIST -> list(player, args);
-            case INFO -> info(player, args);
+            case SAVE -> save(player, args, config, players);
+            case LOAD -> load(player, args, players);
+            case DELETE -> delete(player, args, players);
+            case LIST -> list(player, args, players);
+            case INFO -> info(player, args, players);
         }
     }
 
@@ -77,32 +76,32 @@ final class PresetCommand {
      * Saves the curve of {@code player} as the name in {@code args}, with the block they are in as its origin.
      * {@code -f} replaces a curve saved as that name before.
      */
-    private static void save(Player player, String[] args, Config config) throws ArgumentException {
+    private static void save(Player player, String[] args, Config config, Players players) throws ArgumentException {
         Named named = named(PresetSubcommand.SAVE, args);
         String shown = CurveName.shown(named.name());
         UUID id = player.getUniqueId();
-        PosData curve = PosManager.get(player);
-        String world = curve != null ? curve.worldId() : null;
-        if (curve == null || world == null) {
+        PlayerData data = players.get(id);
+        PlacedCurve current = data.current();
+        if (current == null) {
             Chat.error(player, Message.POS_NO_CURVE);
             return;
         }
-        if (!SavedCurves.isChangeable(id)) {
+        if (!players.canSave(id)) {
             Chat.error(player, Message.POS_SAVE_UNAVAILABLE);
             return;
         }
-        NavigableMap<String, StoredCurve> saved = SavedCurves.get(id);
-        boolean replaces = saved.containsKey(named.name());
+        boolean replaces = data.saved().containsKey(named.name());
         if (replaces && !named.option()) {
             Chat.error(player, Message.POS_SAVE_EXISTS, shown);
             return;
         }
-        if (!replaces && config.maxSavedCurves >= 0 && saved.size() >= config.maxSavedCurves) {
+        if (!replaces && config.maxSavedCurves >= 0 && data.saved().size() >= config.maxSavedCurves) {
             Chat.error(player, Message.POS_SAVE_LIMIT, config.maxSavedCurves);
             return;
         }
 
-        SavedCurves.put(id, named.name(), StoredCurve.bezier(world, block(player), curve.points()));
+        SavedCurve saved = new SavedCurve(current.world(), block(player), current.curve());
+        players.set(id, data.withSaved(named.name(), saved));
         Chat.info(player, Message.POS_SAVED, shown);
     }
 
@@ -111,30 +110,21 @@ final class PresetCommand {
      * they are in, moved as far as the block they are in is from its origin, or not moved without an origin. With
      * {@code -o}, it goes back into the world it was saved in, where it was saved.
      */
-    private static void load(Player player, String[] args) throws ArgumentException {
+    private static void load(Player player, String[] args, Players players) throws ArgumentException {
         Named named = named(PresetSubcommand.LOAD, args);
         String shown = CurveName.shown(named.name());
-        StoredCurve curve = find(player, named.name());
-        if (curve == null) return;
-        NavigableMap<Integer, CurvePoint> points = curve.points();
-        if (points == null) {
-            Chat.error(player, Message.POS_LOAD_UNKNOWN_TYPE, shown, curve.type());
+        SavedCurve saved = find(player, named.name(), players);
+        if (saved == null) return;
+        PlacedCurve loaded = named.option()
+                ? saved.original()
+                : saved.at(getWorldId(player.getWorld()), block(player));
+        if (loaded == null) {
+            Chat.error(player, Message.POS_LOAD_UNKNOWN_TYPE, shown, saved.curve().type());
             return;
         }
 
-        Vector3 offset = Vector3.at(0, 0, 0);
-        BlockVector3 origin = curve.origin();
-        if (!named.option() && origin != null) {
-            BlockVector3 here = block(player);
-            offset = Vector3.at(here.x() - origin.x(), here.y() - origin.y(), here.z() - origin.z());
-        }
-        NavigableMap<Integer, CurvePoint> moved = new TreeMap<>();
-        for (Map.Entry<Integer, CurvePoint> entry : points.entrySet()) {
-            moved.put(entry.getKey(), entry.getValue().moved(offset));
-        }
-
-        String world = named.option() ? curve.world() : WorldeditAdapter.getWorldId(player.getWorld());
-        PosManager.load(player, world, moved);
+        UUID id = player.getUniqueId();
+        players.set(id, players.get(id).withCurrent(loaded));
         Chat.info(player, Message.POS_LOADED, shown);
     }
 
@@ -142,13 +132,14 @@ final class PresetCommand {
      * Removes the curve saved as the name in {@code args}. With {@code -c}, it is not removed yet: {@code player} is
      * asked first, with a button that removes it.
      */
-    private static void delete(Player player, String[] args) throws ArgumentException {
+    private static void delete(Player player, String[] args, Players players) throws ArgumentException {
         Named named = named(PresetSubcommand.DELETE, args);
         String name = named.name();
         UUID id = player.getUniqueId();
-        if (!SavedCurves.isChangeable(id)) {
+        PlayerData data = players.get(id);
+        if (!players.canSave(id)) {
             Chat.error(player, Message.POS_SAVE_UNAVAILABLE);
-        } else if (!SavedCurves.get(id).containsKey(name)) {
+        } else if (!data.saved().containsKey(name)) {
             Chat.error(player, Message.POS_SAVED_NOT_FOUND, CurveName.shown(name));
         } else if (named.option()) {
             player.printInfo(TextComponent.builder()
@@ -158,7 +149,7 @@ final class PresetCommand {
                             "//bcpos preset delete " + CurveName.typed(name)))
                     .build());
         } else {
-            SavedCurves.remove(id, name);
+            players.set(id, data.withoutSaved(name));
             Chat.info(player, Message.POS_DELETED, CurveName.shown(name));
         }
     }
@@ -167,17 +158,17 @@ final class PresetCommand {
      * Shows the page in {@code args}, or the first, of the saved curves in the order of their names, with buttons that
      * load each, show its details and delete it (see {@link #line}).
      */
-    private static void list(Player player, String[] args) throws ArgumentException {
+    private static void list(Player player, String[] args, Players players) throws ArgumentException {
         if (args.length > FIRST + 1) throw new ArgumentException(GameMessage.INCORRECT_ARGUMENT).at(FIRST + 1);
         int page = args.length > FIRST ? read(args, FIRST, text -> IntegerArgument.parse(text, 1)) : 1;
-        NavigableMap<String, StoredCurve> saved = SavedCurves.get(player.getUniqueId());
+        NavigableMap<String, SavedCurve> saved = players.get(player.getUniqueId()).saved();
         if (saved.isEmpty()) {
             Chat.info(player, Message.POS_LIST_EMPTY);
             return;
         }
 
         // Only the lines of the page shown are made, as each measures the length of its curve
-        List<Map.Entry<String, StoredCurve>> curves = new ArrayList<>(saved.entrySet());
+        List<Map.Entry<String, SavedCurve>> curves = new ArrayList<>(saved.entrySet());
         CurveDetails.showPage(player, CurveDetails.pages(getMessage(Message.POS_LIST_TITLE, saved.size()), LIST_PAGE,
                 curves.size(), number -> line(curves.get(number).getKey(), curves.get(number).getValue()), 0), page);
     }
@@ -187,7 +178,7 @@ final class PresetCommand {
      * {@link CurveDetails#infoLines}), under its name, then buttons that load it here and where it was saved, unless
      * this version cannot load it, and one that deletes it after asking.
      */
-    private static void info(Player player, String[] args) throws ArgumentException {
+    private static void info(Player player, String[] args, Players players) throws ArgumentException {
         CurveName.Parsed parsed = CurveName.parse(args, FIRST);
         int page = 1;
         boolean hasPage = false;
@@ -198,17 +189,15 @@ final class PresetCommand {
             hasPage = true;
         }
         String name = parsed.name();
-        StoredCurve curve = find(player, name);
-        if (curve == null) return;
+        SavedCurve saved = find(player, name, players);
+        if (saved == null) return;
 
         String typed = CurveName.typed(name);
         CurveDetails.showInfo(player, CurveName.shown(name), "//bcpos preset info " + typed + " %page%",
-                CurveDetails.infoLines(curve.type(), curve.world(), curve.origin(), curve.points(),
-                        CurveDetails.pointsJson(curve)),
-                page);
+                CurveDetails.infoLines(saved.world(), saved.origin(), saved.curve()), page);
 
         TextComponent.Builder buttons = TextComponent.builder();
-        if (curve.points() != null) {
+        if (saved.original() != null) {
             buttons.append(button(Message.POS_INFO_LOAD_HERE, TextColor.GOLD, "//bcpos preset load " + typed))
                     .append(TextComponent.space())
                     .append(button(Message.POS_INFO_LOAD_ORIGINAL, TextColor.GOLD,
@@ -254,26 +243,26 @@ final class PresetCommand {
     }
 
     /** The curve {@code player} saved as {@code name}, or null after telling them there is none. */
-    private static @Nullable StoredCurve find(Player player, String name) {
-        StoredCurve curve = SavedCurves.get(player.getUniqueId()).get(name);
-        if (curve == null) Chat.error(player, Message.POS_SAVED_NOT_FOUND, CurveName.shown(name));
-        return curve;
+    private static @Nullable SavedCurve find(Player player, String name, Players players) {
+        SavedCurve saved = players.get(player.getUniqueId()).saved().get(name);
+        if (saved == null) Chat.error(player, Message.POS_SAVED_NOT_FOUND, CurveName.shown(name));
+        return saved;
     }
 
     /**
-     * A line of {@code list}: the buttons, then the name, the type and the length of {@code curve}, which show its
+     * A line of {@code list}: the buttons, then the name, the type and the length of {@code saved}, which show its
      * details under the pointer (see {@link CurveDetails#hover}).
      */
-    private static Component line(String name, StoredCurve curve) {
+    private static Component line(String name, SavedCurve saved) {
         String typed = CurveName.typed(name);
-        NavigableMap<Integer, CurvePoint> points = curve.points();
-        String length = points != null
-                ? getMessage(Message.POS_LIST_LENGTH, Math.round(CurveLength.of(points) * 100) / 100.0)
-                : getMessage(Message.POS_LENGTH_UNKNOWN);
+        String length = switch (saved.curve()) {
+            case BezierCurve bezier -> getMessage(Message.POS_LIST_LENGTH, ShownLength.rounded(bezier.length()));
+            case UnknownCurve ignored -> getMessage(Message.POS_LENGTH_UNKNOWN);
+        };
         Component text = TextComponent.builder()
                 .append(TextComponent.of(CurveName.shown(name), TextColor.DARK_GREEN))
-                .append(TextComponent.of("  " + curve.type() + "  " + length, TextColor.GRAY))
-                .hoverEvent(HoverEvent.showText(CurveDetails.hover(curve)))
+                .append(TextComponent.of("  " + saved.curve().type() + "  " + length, TextColor.GRAY))
+                .hoverEvent(HoverEvent.showText(CurveDetails.hover(saved)))
                 .build();
         return TextComponent.builder()
                 .append(button(Message.POS_LIST_LOAD, TextColor.GOLD, "//bcpos preset load " + typed))

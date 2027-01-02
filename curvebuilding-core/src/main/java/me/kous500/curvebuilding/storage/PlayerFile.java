@@ -7,12 +7,18 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import me.kous500.curvebuilding.curve.BezierCurve;
+import me.kous500.curvebuilding.curve.Curve;
+import me.kous500.curvebuilding.curve.CurveJson;
 import me.kous500.curvebuilding.curve.CurvePoint;
 import me.kous500.curvebuilding.curve.CurvePoint.Part;
-import me.kous500.curvebuilding.curve.SavedCurves;
-import me.kous500.curvebuilding.curve.StoredCurve;
+import me.kous500.curvebuilding.curve.PlacedCurve;
+import me.kous500.curvebuilding.curve.SavedCurve;
+import me.kous500.curvebuilding.curve.UnknownCurve;
+import me.kous500.curvebuilding.file.SafeFiles;
 import me.kous500.curvebuilding.math.BlockVector3;
 import me.kous500.curvebuilding.math.Vector3;
+import me.kous500.curvebuilding.player.PlayerData;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -24,15 +30,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
+import static me.kous500.curvebuilding.curve.CurveJson.GSON;
 import static me.kous500.curvebuilding.log.Log.console;
-import static me.kous500.curvebuilding.storage.CurveJson.GSON;
 
 /**
  * The JSON file of one player. It holds {@code version}, the version of its format; {@code current}, the curve the
@@ -43,7 +50,6 @@ import static me.kous500.curvebuilding.storage.CurveJson.GSON;
  */
 final class PlayerFile {
     static final int VERSION = 1;
-    static final String BEZIER = StoredCurve.BEZIER;
     private static final double MAX_COORDINATE = 30_000_000;
     private static final Pattern POINT_NUMBER = Pattern.compile("[1-9][0-9]*");
     private static final Pattern INTEGER = Pattern.compile("-?[0-9]+");
@@ -54,37 +60,48 @@ final class PlayerFile {
 
     /**
      * What the file of a player holds. Nothing here is changed after it is made, so it can be written on another
-     * thread.
+     * thread. The JSON of the curves is kept as text, which takes far less memory than its parsed objects.
      *
-     * @param current the curve the player is working on, or null; one of a type this version does not know stays in
-     *         the file until the player sets a new curve
-     * @param saved the curves the player saved, by their name
+     * @param data the data of the player
+     * @param currentJson the JSON to write for the curve the player works on, or null to write it from its parts. It is
+     *         there without a curve in {@code data} when the file has one of a type this version does not know, which
+     *         stays in the file until the player sets a new curve.
+     * @param savedJson the JSON to write for the saved curves, by their name; those that are not in it are written from
+     *         their parts
      * @param others the entries besides {@code version}, {@code current} and {@code saved}, in the order of the file
      * @param writable whether the file may be written: false when it could not be read, or is in a newer format
      */
     record Contents(
-            @Nullable StoredCurve current,
-            NavigableMap<String, StoredCurve> saved,
+            PlayerData data,
+            @Nullable String currentJson,
+            Map<String, String> savedJson,
             JsonObject others,
             boolean writable) {
         Contents {
-            saved = Collections.unmodifiableNavigableMap(new TreeMap<>(saved));
+            savedJson = Map.copyOf(savedJson);
         }
 
         /** Nothing, in a file that {@code writable} says whether to write. */
         static Contents empty(boolean writable) {
-            return new Contents(null, Collections.emptyNavigableMap(), new JsonObject(), writable);
+            return new Contents(PlayerData.EMPTY, null, Map.of(), new JsonObject(), writable);
         }
 
-        /** These contents with {@code current} as the curve the player is working on, and the same saved curves. */
-        Contents withCurrent(@Nullable StoredCurve current) {
-            return new Contents(current, saved, others, writable);
+        /** These contents with {@code data}. The curves that are the same as before keep their JSON. */
+        Contents with(PlayerData data) {
+            boolean isSameCurrent = Objects.equals(data.current(), this.data.current());
+            Map<String, String> kept = new HashMap<>(savedJson);
+            kept.keySet().removeIf(name -> !Objects.equals(data.saved().get(name), this.data.saved().get(name)));
+            return new Contents(data, isSameCurrent ? currentJson : null, kept, others, writable);
         }
+    }
 
-        /** These contents with {@code saved} as the curves the player saved, and the same curve they work on. */
-        Contents withSaved(Map<String, StoredCurve> saved) {
-            return new Contents(current, new TreeMap<>(saved), others, writable);
-        }
+    /**
+     * A curve as it was read.
+     *
+     * @param curve the curve, with an origin only when it is a saved one
+     * @param json the JSON to write it back with, or null when a point of it was left out
+     */
+    private record ReadCurve(SavedCurve curve, @Nullable String json) {
     }
 
     /**
@@ -139,29 +156,37 @@ final class PlayerFile {
         }
 
         List<String> problems = new ArrayList<>();
-        StoredCurve current = null;
+        PlacedCurve current = null;
+        String currentJson = null;
         JsonElement currentElement = root.get("current");
         if (currentElement != null && !currentElement.isJsonNull()) {
-            current = curve(currentElement, "current", false, problems);
-            if (current != null && current.points() == null) {
-                console().warning(file + " has a curve of the type " + current.type() + ", which this version does "
-                        + "not know. It stays in the file until the player sets a new curve.");
+            ReadCurve read = curve(currentElement, "current", false, problems);
+            if (read != null) {
+                current = read.curve().original();
+                currentJson = read.json();
+                if (current == null) {
+                    console().warning(file + " has a curve of the type " + read.curve().curve().type() + ", which this "
+                            + "version does not know. It stays in the file until the player sets a new curve.");
+                }
             }
         }
 
-        NavigableMap<String, StoredCurve> saved = new TreeMap<>();
+        NavigableMap<String, SavedCurve> saved = new TreeMap<>();
+        Map<String, String> savedJson = new HashMap<>();
         JsonElement savedElement = root.get("saved");
         if (savedElement instanceof JsonObject object) {
             for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
-                StoredCurve savedCurve = saved(entry.getKey(), entry.getValue(), problems);
-                if (savedCurve != null) saved.put(entry.getKey(), savedCurve);
+                ReadCurve read = saved(entry.getKey(), entry.getValue(), problems);
+                if (read == null) continue;
+                saved.put(entry.getKey(), read.curve());
+                if (read.json() != null) savedJson.put(entry.getKey(), read.json());
             }
         } else if (savedElement != null && !savedElement.isJsonNull()) {
             problems.add("saved is not an object, so the saved curves were left out");
         }
 
         boolean writable = problems.isEmpty() || backUp(file, backupFolder, clock, problems);
-        return new Contents(current, saved, others, writable);
+        return new Contents(new PlayerData(current, saved), currentJson, savedJson, others, writable);
     }
 
     /**
@@ -175,11 +200,20 @@ final class PlayerFile {
     static @Nullable String text(Contents contents) {
         JsonObject root = new JsonObject();
         root.addProperty("version", VERSION);
-        StoredCurve current = contents.current();
-        if (current != null) root.add("current", json(current));
-        if (!contents.saved().isEmpty()) {
+        PlacedCurve current = contents.data().current();
+        if (contents.currentJson() != null) {
+            root.add("current", GSON.fromJson(contents.currentJson(), JsonObject.class));
+        } else if (current != null) {
+            root.add("current", json(current.world(), null, current.curve()));
+        }
+        if (!contents.data().saved().isEmpty()) {
             JsonObject saved = new JsonObject();
-            contents.saved().forEach((name, savedCurve) -> saved.add(name, json(savedCurve)));
+            contents.data().saved().forEach((name, curve) -> {
+                String json = contents.savedJson().get(name);
+                saved.add(name, json != null
+                        ? GSON.fromJson(json, JsonObject.class)
+                        : json(curve.world(), curve.origin(), curve.curve()));
+            });
             root.add("saved", saved);
         }
         for (Map.Entry<String, JsonElement> entry : contents.others().entrySet()) {
@@ -213,9 +247,9 @@ final class PlayerFile {
     }
 
     /** The saved curve {@code name}, or null when it cannot be used (see {@link #curve}). */
-    private static @Nullable StoredCurve saved(String name, JsonElement value, List<String> problems) {
-        if (!SavedCurves.isValidName(name)) {
-            problems.add("a saved curve has a name that is empty, longer than " + SavedCurves.MAX_NAME_LENGTH
+    private static @Nullable ReadCurve saved(String name, JsonElement value, List<String> problems) {
+        if (!SavedCurve.isValidName(name)) {
+            problems.add("a saved curve has a name that is empty, longer than " + SavedCurve.MAX_NAME_LENGTH
                     + " characters, or cannot be written in UTF-8, so it was left out");
             return null;
         }
@@ -230,7 +264,7 @@ final class PlayerFile {
      * @param saved whether it is a saved curve, which has an {@code origin} and is named in the problems about its
      *         points; for the curve the player works on, an {@code origin} is an entry of its type, kept as it is
      */
-    private static @Nullable StoredCurve curve(
+    private static @Nullable ReadCurve curve(
             JsonElement value,
             String label,
             boolean saved,
@@ -268,7 +302,10 @@ final class PlayerFile {
                 kept.remove("origin");
             }
         }
-        if (!type.equals(BEZIER)) return new StoredCurve(type, world, origin, null, GSON.toJson(kept));
+        if (!type.equals(BezierCurve.TYPE)) {
+            String json = GSON.toJson(kept);
+            return new ReadCurve(new SavedCurve(world, origin, new UnknownCurve(type, json)), json);
+        }
 
         if (!(object.get("points") instanceof JsonObject pointsObject)) {
             problems.add(label + " has no points, so the curve was left out");
@@ -276,8 +313,8 @@ final class PlayerFile {
         }
         int problemsBefore = problems.size();
         NavigableMap<Integer, CurvePoint> points = points(pointsObject, saved ? " of " + label : "", problems);
-        boolean pointsInFull = problems.size() == problemsBefore;
-        return new StoredCurve(type, world, origin, points, pointsInFull ? GSON.toJson(kept) : null);
+        String json = problems.size() == problemsBefore ? GSON.toJson(kept) : null;
+        return new ReadCurve(new SavedCurve(world, origin, new BezierCurve(points)), json);
     }
 
     /**
@@ -352,23 +389,25 @@ final class PlayerFile {
         return !StandardCharsets.UTF_8.newEncoder().canEncode(text);
     }
 
-    /** The JSON of {@code curve}: as it was read when it was read in full, or else from its parts. */
-    private static JsonElement json(StoredCurve curve) {
-        if (curve.json() != null) return GSON.fromJson(curve.json(), JsonObject.class);
-
-        JsonObject object = new JsonObject();
-        object.addProperty("type", curve.type());
-        object.addProperty("world", curve.world());
-        BlockVector3 origin = curve.origin();
-        if (origin != null) {
-            JsonArray coordinates = new JsonArray();
-            coordinates.add(origin.x());
-            coordinates.add(origin.y());
-            coordinates.add(origin.z());
-            object.add("origin", coordinates);
-        }
-        if (curve.points() != null) object.add("points", CurveJson.pointsObject(curve.points()));
-        return object;
+    /** The JSON of {@code curve} in {@code world}, saved at {@code origin} when it is not null. */
+    private static JsonObject json(String world, @Nullable BlockVector3 origin, Curve curve) {
+        return switch (curve) {
+            case UnknownCurve unknown -> GSON.fromJson(unknown.json(), JsonObject.class);
+            case BezierCurve bezier -> {
+                JsonObject object = new JsonObject();
+                object.addProperty("type", bezier.type());
+                object.addProperty("world", world);
+                if (origin != null) {
+                    JsonArray coordinates = new JsonArray();
+                    coordinates.add(origin.x());
+                    coordinates.add(origin.y());
+                    coordinates.add(origin.z());
+                    object.add("origin", coordinates);
+                }
+                object.add("points", CurveJson.pointsObject(bezier.points()));
+                yield object;
+            }
+        };
     }
 
     /** The number of a point, or null when {@code key} is not a number from 1 that fits in an int. */

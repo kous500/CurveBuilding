@@ -10,20 +10,20 @@ import com.sk89q.worldedit.util.formatting.text.event.ClickEvent;
 import com.sk89q.worldedit.util.formatting.text.event.HoverEvent;
 import com.sk89q.worldedit.util.formatting.text.format.Style;
 import com.sk89q.worldedit.util.formatting.text.format.TextColor;
-import me.kous500.curvebuilding.commands.bc.CurveLength;
-import me.kous500.curvebuilding.curve.CurvePoint;
+import me.kous500.curvebuilding.commands.ShownLength;
+import me.kous500.curvebuilding.curve.BezierCurve;
+import me.kous500.curvebuilding.curve.Curve;
+import me.kous500.curvebuilding.curve.CurveJson;
 import me.kous500.curvebuilding.curve.CurvePoint.Part;
-import me.kous500.curvebuilding.curve.StoredCurve;
+import me.kous500.curvebuilding.curve.SavedCurve;
+import me.kous500.curvebuilding.curve.UnknownCurve;
 import me.kous500.curvebuilding.math.BlockVector3;
 import me.kous500.curvebuilding.math.Vector3;
 import me.kous500.curvebuilding.message.Message;
-import me.kous500.curvebuilding.storage.CurveJson;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.NavigableMap;
 import java.util.function.IntFunction;
 
 import static me.kous500.curvebuilding.message.Messages.getComponent;
@@ -57,31 +57,28 @@ final class CurveDetails {
     }
 
     /**
-     * The lines of the details: those of {@link #summary}, then each point and its handles under a heading (see
-     * {@link #pointLines}), or, for a type that this version lacks, the points as JSON when there are some.
+     * The lines of the details of {@code curve} in {@code world}: those of {@link #summary}, then each point and its
+     * handles under a heading (see {@link #pointLines}), or, for a type that this version lacks, the points as JSON
+     * when there are some.
      */
-    static List<Component> infoLines(
-            String type,
-            String world,
-            @Nullable BlockVector3 origin,
-            @Nullable NavigableMap<Integer, CurvePoint> points,
-            @Nullable String pointsJson) {
-        List<Component> lines = summary(type, world, origin, points);
-        if (points != null) {
-            lines.addAll(pointLines(points));
-        } else if (pointsJson != null) {
-            lines.add(field(Message.POS_INFO_POINTS, shortened(pointsJson)));
+    static List<Component> infoLines(String world, @Nullable BlockVector3 origin, Curve curve) {
+        List<Component> lines = summary(world, origin, curve);
+        switch (curve) {
+            case BezierCurve bezier -> lines.addAll(pointLines(bezier));
+            case UnknownCurve unknown -> {
+                String points = CurveJson.pointsOf(unknown.json());
+                if (points != null) lines.add(field(Message.POS_INFO_POINTS, shortened(points)));
+            }
         }
         return lines;
     }
 
     /**
-     * The details of {@code curve} that a list shows under the pointer: the lines of {@link #infoLines} up to
+     * The details of {@code saved} that a list shows under the pointer: the lines of {@link #infoLines} up to
      * {@link #INFO_LINES_PER_PAGE}, as on the first page of the details, then an ellipsis when there are more.
      */
-    static Component hover(StoredCurve curve) {
-        List<Component> lines =
-                infoLines(curve.type(), curve.world(), curve.origin(), curve.points(), pointsJson(curve));
+    static Component hover(SavedCurve saved) {
+        List<Component> lines = infoLines(saved.world(), saved.origin(), saved.curve());
         int shown = Math.min(lines.size(), INFO_LINES_PER_PAGE);
         TextComponentProducer details = new TextComponentProducer();
         for (int i = 0; i < shown; i++) {
@@ -93,15 +90,6 @@ final class CurveDetails {
             details.append(TextComponent.of("…", TextColor.GRAY));
         }
         return details.create();
-    }
-
-    /**
-     * The points of {@code curve} as JSON on one line: as they were read from the file, or as a file has them for a
-     * curve saved since.
-     */
-    static @Nullable String pointsJson(StoredCurve curve) {
-        if (curve.json() != null) return CurveJson.pointsOf(curve.json());
-        return curve.points() != null ? CurveJson.points(curve.points()) : null;
     }
 
     /**
@@ -150,18 +138,18 @@ final class CurveDetails {
      * The lines of the type, the world, the origin when there is one, and the length as {@code //bc} shows it, or that
      * it is unknown for a type that this version lacks.
      */
-    private static List<Component> summary(
-            String type,
-            String world,
-            @Nullable BlockVector3 origin,
-            @Nullable NavigableMap<Integer, CurvePoint> points) {
+    private static List<Component> summary(String world, @Nullable BlockVector3 origin, Curve curve) {
         List<Component> lines = new ArrayList<>();
-        lines.add(field(Message.POS_INFO_TYPE, type));
+        lines.add(field(Message.POS_INFO_TYPE, curve.type()));
         lines.add(field(Message.POS_INFO_WORLD, world));
         if (origin != null) lines.add(field(Message.POS_INFO_ORIGIN, coordinates(origin)));
-        lines.add(points != null
-                ? field(Message.POS_INFO_LENGTH, String.valueOf(Math.round(CurveLength.of(points) * 100) / 100.0))
-                : getComponent(Message.POS_LENGTH_UNKNOWN, TEXT));
+        lines.add(switch (curve) {
+            case BezierCurve bezier -> {
+                double length = ShownLength.rounded(bezier.length());
+                yield field(Message.POS_INFO_LENGTH, String.valueOf(length));
+            }
+            case UnknownCurve ignored -> getComponent(Message.POS_LENGTH_UNKNOWN, TEXT);
+        });
         return lines;
     }
 
@@ -169,10 +157,10 @@ final class CurveDetails {
      * The heading of the points, then a line for each point, such as {@code   2: (10.5, 64.5, 0.5)}, or that it has no
      * position, and under it a line for each handle that is set, such as {@code     f: (8.5, 64.5, 0.5)}.
      */
-    private static List<Component> pointLines(NavigableMap<Integer, CurvePoint> points) {
+    private static List<Component> pointLines(BezierCurve curve) {
         List<Component> lines = new ArrayList<>();
         lines.add(getComponent(Message.POS_INFO_POINTS_TITLE, TEXT));
-        points.forEach((n, point) -> {
+        curve.points().forEach((n, point) -> {
             Vector3 position = point.point();
             lines.add(TextComponent.builder()
                     .append(TextComponent.of("  " + n + ": ", TextColor.GRAY))
@@ -184,7 +172,7 @@ final class CurveDetails {
                 Vector3 handle = point.get(part);
                 if (handle == null) continue;
                 lines.add(TextComponent.builder()
-                        .append(TextComponent.of("    " + part.name().toLowerCase(Locale.ROOT) + ": ", TextColor.GRAY))
+                        .append(TextComponent.of("    " + CurveJson.name(part) + ": ", TextColor.GRAY))
                         .append(TextComponent.of(handle.toString(), TextColor.WHITE))
                         .build());
             }

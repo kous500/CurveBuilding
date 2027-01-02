@@ -1,7 +1,6 @@
 package me.kous500.curvebuilding.fabric.client;
 
-import me.kous500.curvebuilding.curve.PosData;
-import me.kous500.curvebuilding.curve.PosManager;
+import me.kous500.curvebuilding.curve.BezierCurve;
 import me.kous500.curvebuilding.fabric.client.render.PreviewBackends;
 import me.kous500.curvebuilding.fabric.client.render.RenderPreview;
 import me.kous500.curvebuilding.fabric.network.PosDataPayload;
@@ -26,14 +25,11 @@ public class CurveBuildingFabricClient implements ClientModInitializer {
             LocalPlayer clientPlayer = Minecraft.getInstance().player;
             if (clientPlayer == null) return;
 
-            context.client().execute(() -> RenderPreview.posData = new PosData(payload.sendPosData()));
+            context.client().execute(() -> RenderPreview.curve = payload.curve());
         });
 
-        ClientLoginConnectionEvents.INIT.register((ClientHandshakePacketListenerImpl handler, Minecraft client) -> {
-            // In single player the server runs in this game and keeps its positions from one world to the next
-            PosManager.clearPosMap();
-            RenderPreview.posData = null;
-        });
+        ClientLoginConnectionEvents.INIT.register((ClientHandshakePacketListenerImpl handler, Minecraft client) ->
+                RenderPreview.curve = BezierCurve.EMPTY);
 
         PreviewBackends.init(RenderPreview::render);
     }

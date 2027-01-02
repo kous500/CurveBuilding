@@ -1,8 +1,9 @@
 package me.kous500.curvebuilding.commands.bc;
 
 import com.sk89q.worldedit.MaxChangedBlocksException;
-import me.kous500.curvebuilding.commands.bc.CurvePieces.Vertex;
 import me.kous500.curvebuilding.curve.BezierSegment;
+import me.kous500.curvebuilding.curve.CurvePieces;
+import me.kous500.curvebuilding.curve.CurvePieces.Vertex;
 import me.kous500.curvebuilding.math.BlockVector3;
 import me.kous500.curvebuilding.math.Vector3;
 import org.jspecify.annotations.Nullable;
