@@ -60,12 +60,13 @@ chore: Add release workflow
 
 ### Description
 
-The description may be written in **English or Japanese**. The template asks for:
+The description may be written in **English or Japanese**. It becomes the body of the commit message on `main`, so leave out what CI shows, such as that the build and the tests pass. The template has these headings:
 
-- **What** changed and **why**.
-- **How you tested it**: Minecraft version, server software or loader (Paper, Spigot, Fabric, ...) and WorldEdit / FastAsyncWorldEdit version.
-- `Closes #<issue>` if it resolves an issue.
-- A line starting with `BREAKING:` if server owners need to act, for example when keys in `config.yml` or the message files change.
+- **What and why**: what changed and why.
+- **For players and server owners**: what changes for them, which the release notes are written from, or `No changes.`. Start a line with `BREAKING:` if server owners need to act, for example when keys in `config.yml` or the message files change.
+- **Notes**: what else a reviewer should know, such as what you checked by hand. Remove the lines that do not apply, and the heading when nothing is left.
+  - `Tried in the game:` what you tried, with the Minecraft version, the server software or loader (Paper, Spigot, Fabric, ...) and the WorldEdit / FastAsyncWorldEdit version. Write `no` if the change affects the game but you did not try it.
+  - `Closes #<issue>` if it resolves an issue.
 
 ### Checks
 

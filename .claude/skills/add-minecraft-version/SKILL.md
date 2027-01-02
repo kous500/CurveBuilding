@@ -85,5 +85,6 @@ Bukkit is a single jar, so a new version usually needs no code.
 
 - Follow CONTRIBUTING.md: the branch `mc/<platform>-<version>-<yyyymmdd>`, the title `mc: Support Fabric <range>`, and
   `Closes #<issue>` for an issue that asks for the version.
-- In "How it was tested", name the versions each check ran on, what ran on the development jar, and what was not run.
+- In "Notes", name what was tried by hand and on which versions, what ran on the development jar, and what was not
+  tried.
 - A jar is released with the next release, not when the pull request is merged.
